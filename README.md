@@ -1,8 +1,8 @@
 # Atari 2600 Recomp
 
-A cross-platform Atari 2600 **recompilation and development suite** with separate GUI and CLI frontends sharing one core. The goal is to turn user-supplied 6507 cartridge code into native host source and a standalone game project that users can download, inspect, build, and publish in their own GitHub repositories.
+A cross-platform Atari 2600 **recompilation and development suite** with separate GUI and CLI frontends sharing one core. The longer-term goal is to turn user-supplied 6507 cartridge code into native host source and a standalone game project with its own lightweight launcher that users can download, inspect, build, and publish in their own GitHub repositories.
 
-> **Current status:** the first integrated interpreter-based test runtime is now in the repository: documented 6507 instructions, 13-bit Atari bus decoding, RIOT RAM/timer/ports, and an initial cycle-driven TIA raster renderer. The GUI can load a ROM, play/pause, reset, step frames, display CPU registers, and accept keyboard joystick input. The CLI can run frames headlessly and save PPM screenshots. This is an early compatibility test runtime, not yet a validated emulator or native recompilation. TIA/audio fidelity is incomplete, and undocumented opcodes/bank switching are not supported.
+> **Current status:** the first integrated interpreter-based test runtime includes documented 6507 instructions, a 13-bit Atari bus, RIOT RAM/timer/ports, a color-clock TIA raster, approximate two-channel TIA audio, joystick input, and four analog paddle charge inputs. The GUI has Play/Pause, Reset, Step Frame, remappable keyboard/gamepad buttons, analog stick-to-paddle mapping and locally saved control settings. The CLI runs frames headlessly and saves PPM screenshots. This remains an early testing emulator, not yet a validated or highly compatible Atari 2600 implementation. TIA fidelity, audio, paddle timing, RIOT behavior and game-specific compatibility still require reference validation. Native code generation and actual project export are not implemented.
 
 ## Start testing a ROM
 
@@ -11,9 +11,13 @@ Build the application as described below, then run:
     atari2600-cli info "Oink! (USA).a26"
     atari2600-cli run "Oink! (USA).a26" --frames 120 --screenshot oink.ppm
 
-The CLI prints frame count, cycle count, final CPU registers and reports unsupported opcodes or frame timeouts. The screenshot is a 160x262 PPM image. The GUI also supports opening a local ROM, Play/Pause, Reset, Step Frame, arrow-key joystick input, and Space/Z fire.
+The CLI prints frame count, cycle count, final CPU registers and reports unsupported opcodes or frame timeouts. The screenshot is a 160x262 PPM image. The GUI opens local ROMs, supports Play/Pause, Reset and Step Frame, and lets you remap controls from the **Controls & remapping** panel.
 
-Use legally obtained ROM images. The initial loader accepts raw 2 KiB and 4 KiB linear cartridges only. The four initial compatibility targets are Oink!, Barnstorming, Pitfall!, and Yars' Revenge. A ROM being recognized or reaching a frame is not a compatibility certification; each title must be tested for boot stability, input, graphics, audio, and sustained gameplay.
+The main GUI defaults are arrow keys + Space for joystick 1 and WASD + F for joystick 2. Paddle keyboard defaults are J/L, I/K and the numeric keypad. The connected gamepad maps its D-pad and face buttons to joystick controls; its left/right analog sticks map to the four paddle channels. You can remap keyboard bindings, gamepad buttons and paddle axes. Settings are stored locally in the application's preferences directory.
+
+The machine supports separate Atari joystick and paddle input paths. Joystick directions are read through RIOT SWCHA and fire through TIA INPT4/INPT5. Paddle values are exposed through TIA INPT0-INPT3 as charge-time inputs after the VBLANK discharge control. This first paddle model is an approximation and must be tested with real paddle games.
+
+Use legally obtained ROM images. The initial loader accepts raw 2 KiB and 4 KiB linear cartridges only. The four initial compatibility targets are Oink!, Barnstorming, Pitfall!, and Yars' Revenge. A ROM being recognized or reaching a frame is not a compatibility certification; each title must be tested for boot stability, input, graphics, audio and sustained gameplay.
 
 ## GUI and CLI
 
@@ -24,16 +28,11 @@ The GUI and CLI share a single C++ core. The GUI uses SDL3 and Dear ImGui. The C
     atari2600-cli hash game.a26
     atari2600-cli run game.a26 --frames 600 --screenshot frame.ppm
 
-## Development suite roadmap
+## Exported native game projects
 
-- **Game library:** import folders, search, favorites, hashes, metadata and per-game settings.
-- **Recompiler:** disassembly, control-flow analysis, native block translation, safe fallback for dynamic code, and generated source maps.
-- **Project exporter:** create a normal folder or ZIP containing native game source, a standalone runtime, CMake projects, tests, notices, compatibility reports, and GitHub Actions. You create/push the repository yourself; no GitHub sign-in is required.
-- **Debugger:** instruction stepping, breakpoints, registers, memory/TIA/RIOT inspection, watchpoints and traces.
-- **Player features:** save states, rewind, frame advance, keyboard/gamepad mapping, screenshot capture, palettes and CRT filters.
-- **Validation:** CPU test suites, timing regression tests, deterministic replay, and Stella differential traces.
+The intended exporter creates a self-contained folder or ZIP with generated C++ game code, the runtime sources it requires, CMake build files, tests, reports, notices, GitHub Actions and a small standalone **game launcher**. The launcher will provide a native window, game presentation, reset/fullscreen, keyboard/gamepad input, paddle support and audio without requiring the main recompilation application. You will create and push the GitHub repository yourself; no GitHub sign-in is needed.
 
-Feature states are in [docs/FEATURES.md](docs/FEATURES.md), CPU and runtime limits in [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md), and export requirements in [docs/PROJECT_EXPORT.md](docs/PROJECT_EXPORT.md).
+The reusable launcher source and its game-runtime adapter API are in `templates/launcher/`. The actual recompiler/export command remains disabled until it can produce real native code and a verified standalone runtime; the template is not itself proof of a completed export workflow.
 
 ## Build from source
 
@@ -49,16 +48,12 @@ Build only the CLI without SDL3/ImGui:
     cmake -S . -B build-cli -DATARI2600_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
     cmake --build build-cli --config Release --parallel
 
-## Technical direction
+## Development roadmap
 
-The Atari 2600 is timing-sensitive. TIA writes affect the picture at the moving beam position, so a frame-at-a-time approximation is inadequate. CPU bus accesses carry instruction-relative timestamps; the first TIA renderer advances at color-clock granularity. The current palette and object behavior are approximations, and audio generation is not implemented yet. The next accuracy gates are comparison against CPU functional tests and Stella reference traces, then per-game validation.
+The next gates are exact per-game testing, cycle and TIA validation against Stella, bank-switching mapper support as required, NTSC/PAL support, save states/debugging, native basic-block generation and the standalone project exporter.
 
 References: [Stella](https://stella-emu.github.io/) · [Stella documentation](https://stella-emu.github.io/docs/).
 
 ## ROM handling
 
 No commercial ROM files are distributed by this repository or its releases. Generated native code and extracted game assets may themselves be copyrighted; users need distribution rights before publishing exported projects.
-
-## License
-
-Project license and third-party dependency notices will be finalized before the first public binary release.
