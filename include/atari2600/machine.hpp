@@ -4,6 +4,7 @@
 #include "atari2600/cpu6507.hpp"
 
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <span>
 #include <string>
@@ -71,6 +72,14 @@ public:
 
   [[nodiscard]] CpuStepResult step_instruction();
   [[nodiscard]] MachineRunResult run_frame(std::uint64_t max_cpu_cycles = 40000);
+  // Executes only generated native block functions. A zero return from the
+  // dispatcher means the current PC has no compiled block.
+  [[nodiscard]] MachineRunResult run_native_frame(
+      std::size_t (*dispatcher)(AtariMachine&),
+      std::uint64_t max_cpu_cycles = 40000);
+  [[nodiscard]] MachineRunResult run_native_frames(
+      std::size_t (*dispatcher)(AtariMachine&), std::uint32_t frames,
+      std::uint64_t max_cpu_cycles_per_frame = 40000);
   [[nodiscard]] MachineRunResult run_frames(std::uint32_t frames,
                                             std::uint64_t max_cpu_cycles_per_frame = 40000);
   [[nodiscard]] bool save_frame_ppm(const std::string& path,

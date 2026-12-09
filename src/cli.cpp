@@ -21,6 +21,7 @@ void print_help() {
       << "  atari2600-cli hash <rom>\n"
       << "  atari2600-cli analyze <rom> [--json report.json]\n"
       << "  atari2600-cli disassemble <rom>\n"
+      << "  atari2600-cli recompile <rom> --output native_blocks.cpp\n"
       << "  atari2600-cli run <rom> [--frames N] [--screenshot image.ppm] [--max-cycles N]\n\n"
       << "Supported cartridges: raw 2 KiB and 4 KiB linear images (.a26, .bin, .rom).\n"
       << "analyze/disassemble statically inspect reachable 6507 code; run is a bring-up harness.\n";
@@ -82,6 +83,41 @@ int analyze_rom(int argc,char** argv,bool disassemble) {
     }
   }
   return analysis.unsupported_opcode_count!=0 || analysis.reached_instruction_limit ? 3 : 0;
+}
+
+
+int recompile_rom(int argc,char** argv) {
+  if (argc!=5 || std::string_view(argv[3])!="--output") {
+    std::cerr << "Usage: atari2600-cli recompile <rom> --output <native_blocks.cpp>\n";
+    return 2;
+  }
+  const auto loaded=atari2600::load_cartridge(argv[2]);
+  if (!loaded) {
+    std::cerr << "Invalid cartridge: " << loaded.error << '\n';
+    return 1;
+  }
+  const auto analysis=atari2600::RomAnalyzer::analyze(loaded.cartridge);
+  const auto compiled=atari2600::NativeRecompiler::generate_cpp(analysis);
+  if (!compiled.success) {
+    std::cerr << "Native recompilation refused: " << compiled.error << '\n';
+    return 3;
+  }
+  std::ofstream output(argv[4],std::ios::binary);
+  if (!output) {
+    std::cerr << "Could not open native source output: " << argv[4] << '\n';
+    return 4;
+  }
+  output << compiled.source;
+  if (!output) {
+    std::cerr << "Failed writing native source output: " << argv[4] << '\n';
+    return 4;
+  }
+  std::cout << "Native C++ source generated: " << argv[4] << '\n'
+            << "ROM SHA-256: " << loaded.cartridge.sha256 << '\n'
+            << "Native blocks: " << compiled.native_block_count << '\n'
+            << "Native instructions: " << compiled.native_instruction_count << '\n'
+            << "Dynamic exits requiring dispatch: " << compiled.dynamic_exit_count << '\n';
+  return 0;
 }
 
 int run_game(int argc, char** argv) {
@@ -168,6 +204,7 @@ int main(int argc, char** argv) {
   if (command == "run") return run_game(argc,argv);
   if (command == "analyze") return analyze_rom(argc,argv,false);
   if (command == "disassemble") return analyze_rom(argc,argv,true);
+  if (command == "recompile") return recompile_rom(argc,argv);
 
   if ((command != "info" && command != "validate" && command != "hash") || argc != 3) {
     print_help();

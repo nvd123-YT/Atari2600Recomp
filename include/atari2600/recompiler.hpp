@@ -35,6 +35,27 @@ struct AnalysisDiagnostic {
   std::string message;
 };
 
+struct RomAnalysis;
+
+struct NativeCompileResult {
+  bool success{false};
+  std::string source;
+  std::string error;
+  std::size_t native_block_count{};
+  std::size_t native_instruction_count{};
+  std::size_t dynamic_exit_count{};
+};
+
+// Emits host C++ functions for every reachable, statically decoded block.
+// Dynamic exits are retained as dispatch points; the generated dispatcher
+// reports an unknown PC to the native runtime rather than interpreting bytes.
+class NativeRecompiler {
+public:
+  [[nodiscard]] static NativeCompileResult generate_cpp(
+      const RomAnalysis& analysis,
+      std::string_view name_space = "atari2600_generated");
+};
+
 struct RomAnalysis {
   std::uint16_t entry_point{};
   std::size_t instruction_count{};

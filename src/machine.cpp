@@ -649,6 +649,61 @@ CpuStepResult AtariMachine::step_instruction() {
   return result;
 }
 
+MachineRunResult AtariMachine::run_native_frame(
+    std::size_t (*dispatcher)(AtariMachine&),std::uint64_t max_cpu_cycles) {
+  MachineRunResult result;
+  if (!impl_->is_loaded) {
+    result.ok=false;
+    result.error="No cartridge is loaded.";
+    return result;
+  }
+  if (dispatcher==nullptr) {
+    result.ok=false;
+    result.error="No native block dispatcher was supplied.";
+    return result;
+  }
+
+  const auto starting_frame=frame_count();
+  const auto starting_cycles=cpu_cycles();
+  while (frame_count()==starting_frame &&
+         cpu_cycles()-starting_cycles<max_cpu_cycles) {
+    impl_->update_inputs();
+    const auto executed=dispatcher(*this);
+    if (executed==0) {
+      result.ok=false;
+      result.error="No generated native block for PC $"+std::to_string(cpu_state().pc)+
+          ". Native dynamic-block compilation/dispatch is required for this path.";
+      break;
+    }
+    result.instructions+=executed;
+  }
+  result.frame_advanced=frame_count()>starting_frame;
+  result.cpu_cycles=cpu_cycles()-starting_cycles;
+  if (result.ok && !result.frame_advanced) {
+    result.ok=false;
+    result.error="Native frame execution limit reached before the next frame.";
+  }
+  return result;
+}
+
+MachineRunResult AtariMachine::run_native_frames(
+    std::size_t (*dispatcher)(AtariMachine&),std::uint32_t frames,
+    std::uint64_t max_cpu_cycles_per_frame) {
+  MachineRunResult total;
+  for (std::uint32_t i=0;i<frames;++i) {
+    const auto current=run_native_frame(dispatcher,max_cpu_cycles_per_frame);
+    total.instructions+=current.instructions;
+    total.cpu_cycles+=current.cpu_cycles;
+    total.frame_advanced=total.frame_advanced||current.frame_advanced;
+    if (!current.ok) {
+      total.ok=false;
+      total.error=current.error;
+      return total;
+    }
+  }
+  return total;
+}
+
 MachineRunResult AtariMachine::run_frame(std::uint64_t max_cpu_cycles) {
   MachineRunResult result;
   if (!impl_->is_loaded) {

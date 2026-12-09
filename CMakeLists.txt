@@ -111,4 +111,11 @@ if(ATARI2600_BUILD_TESTS)
   add_executable(atari2600-recompiler-tests tests/recompiler_tests.cpp)
   target_link_libraries(atari2600-recompiler-tests PRIVATE atari2600_core)
   add_test(NAME recompiler-tests COMMAND atari2600-recompiler-tests)
+
+  add_executable(atari2600-native-tests
+    tests/native_recompiler_tests.cpp
+    tests/native_generated_fixture.cpp
+  )
+  target_link_libraries(atari2600-native-tests PRIVATE atari2600_core)
+  add_test(NAME native-recompiler-tests COMMAND atari2600-native-tests)
 endif()
