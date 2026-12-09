@@ -1,0 +1,569 @@
+#include "atari2600/machine.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <limits>
+#include <utility>
+#include <vector>
+
+namespace atari2600 {
+namespace {
+
+constexpr std::uint8_t bit(std::uint8_t value, unsigned index) {
+  return static_cast<std::uint8_t>((value >> index) & 1U);
+}
+
+struct Tia {
+  static constexpr int Width = AtariMachine::ScreenWidth;
+  static constexpr int Height = AtariMachine::NtscHeight;
+  static constexpr int ColorClocksPerLine = 228;
+  static constexpr int CpuCyclesPerLine = 76;
+  static constexpr int FirstVisibleClock = 68;
+
+  std::array<std::uint8_t, 0x40> reg{};
+  std::array<std::uint8_t, 8> collisions{};
+  std::array<JoystickState, 2> joystick{};
+  std::vector<std::uint32_t> pixels =
+      std::vector<std::uint32_t>(static_cast<std::size_t>(Width * Height), 0xff000000U);
+  std::array<int, 2> player_x{40, 112};
+  std::array<int, 2> missile_x{40, 112};
+  int ball_x{80};
+  int color_clock{};
+  int scanline{};
+  std::uint64_t frames{};
+  bool wsync_pending{};
+  std::uint8_t hmove_blank_lines{};
+
+  [[nodiscard]] static std::uint32_t color(std::uint8_t value) {
+    const unsigned hue = (value >> 4U) & 0x0fU;
+    const unsigned lum = value & 0x0eU;
+    const float y = static_cast<float>(lum) / 14.0F;
+    if (hue == 0 || lum == 0) {
+      const auto v = static_cast<std::uint32_t>(std::clamp(y, 0.0F, 1.0F) * 255.0F);
+      return 0xff000000U | (v << 16U) | (v << 8U) | v;
+    }
+    // Compact hue/luminance palette. This is a display approximation; later
+    // hardware-validation work will replace it with measured NTSC/PAL tables.
+    const float h = static_cast<float>((hue - 1U) * 360U / 15U) / 60.0F;
+    const float chroma = 0.78F * (0.28F + 0.72F * y);
+    const float x = chroma * (1.0F - std::fabs(std::fmod(h, 2.0F) - 1.0F));
+    float r{}, g{}, b{};
+    if (h < 1.0F) { r = chroma; g = x; }
+    else if (h < 2.0F) { r = x; g = chroma; }
+    else if (h < 3.0F) { g = chroma; b = x; }
+    else if (h < 4.0F) { g = x; b = chroma; }
+    else if (h < 5.0F) { r = x; b = chroma; }
+    else { r = chroma; b = x; }
+    const float m = std::clamp(y - chroma * 0.48F, 0.0F, 1.0F);
+    const auto channel = [m](float v) {
+      return static_cast<std::uint32_t>(std::clamp(v + m, 0.0F, 1.0F) * 255.0F);
+    };
+    return 0xff000000U | (channel(r) << 16U) | (channel(g) << 8U) | channel(b);
+  }
+
+  [[nodiscard]] static std::array<int, 3> copies(std::uint8_t nusiz) {
+    switch (nusiz & 7U) {
+      case 1: return {0, 16, -1};
+      case 2: return {0, 32, -1};
+      case 3: return {0, 16, 32};
+      case 4: return {0, 64, -1};
+      case 6: return {0, 32, 64};
+      default: return {0, -1, -1};
+    }
+  }
+
+  [[nodiscard]] bool playfield_pixel(int x) const {
+    const int half_x = (x < 80) ? x : x - 80;
+    const int bit_index = half_x / 4;
+    bool set = false;
+    if (bit_index < 4) {
+      set = bit(reg[0x0d], static_cast<unsigned>(4 + bit_index)) != 0;
+    } else if (bit_index < 12) {
+      set = bit(reg[0x0e], static_cast<unsigned>(11 - bit_index)) != 0;
+    } else {
+      set = bit(reg[0x0f], static_cast<unsigned>(bit_index - 12)) != 0;
+    }
+    if (x >= 80 && (reg[0x0a] & 0x01U) != 0) {
+      const int mirror_x = 79 - (x - 80);
+      const int mirror_bit = mirror_x / 4;
+      if (mirror_bit < 4) set = bit(reg[0x0d], static_cast<unsigned>(4 + mirror_bit)) != 0;
+      else if (mirror_bit < 12) set = bit(reg[0x0e], static_cast<unsigned>(11 - mirror_bit)) != 0;
+      else set = bit(reg[0x0f], static_cast<unsigned>(mirror_bit - 12)) != 0;
+    }
+    return set;
+  }
+
+  [[nodiscard]] bool player_pixel(unsigned player, int x) const {
+    const auto nusiz = reg[player == 0 ? 0x04 : 0x05];
+    const unsigned scale = (nusiz & 7U) == 5U ? 2U : ((nusiz & 7U) == 7U ? 4U : 1U);
+    const auto copies_at = copies(nusiz);
+    for (const int offset : copies_at) {
+      if (offset < 0) continue;
+      const int local = x - (player_x[player] + offset);
+      if (local < 0 || local >= static_cast<int>(8U * scale)) continue;
+      unsigned pixel = static_cast<unsigned>(local) / scale;
+      if ((reg[player == 0 ? 0x0b : 0x0c] & 0x08U) != 0) pixel = 7U - pixel;
+      if (bit(reg[player == 0 ? 0x1b : 0x1c], 7U - pixel) != 0) return true;
+    }
+    return false;
+  }
+
+  [[nodiscard]] bool missile_pixel(unsigned player, int x) const {
+    const auto enable = reg[player == 0 ? 0x1d : 0x1e];
+    if ((enable & 0x02U) == 0) return false;
+    const auto nusiz = reg[player == 0 ? 0x04 : 0x05];
+    const unsigned width = 1U << ((nusiz >> 4U) & 3U);
+    for (const int offset : copies(nusiz)) {
+      if (offset < 0) continue;
+      const int local = x - (missile_x[player] + offset);
+      if (local >= 0 && local < static_cast<int>(width)) return true;
+    }
+    return false;
+  }
+
+  [[nodiscard]] bool ball_pixel(int x) const {
+    if ((reg[0x1f] & 0x02U) == 0) return false;
+    const unsigned width = 1U << ((reg[0x0a] >> 4U) & 3U);
+    return x >= ball_x && x < ball_x + static_cast<int>(width);
+  }
+
+  void set_collision(unsigned index, unsigned bit_index) {
+    collisions[index] |= static_cast<std::uint8_t>(1U << (6U + bit_index));
+  }
+
+  void render_pixel(int x) {
+    const bool p0 = player_pixel(0, x);
+    const bool p1 = player_pixel(1, x);
+    const bool m0 = missile_pixel(0, x);
+    const bool m1 = missile_pixel(1, x);
+    const bool pf = playfield_pixel(x);
+    const bool bl = ball_pixel(x);
+
+    if (m0 && p0) set_collision(0,0);
+    if (m0 && p1) set_collision(0,1);
+    if (m1 && p0) set_collision(1,0);
+    if (m1 && p1) set_collision(1,1);
+    if (p0 && pf) set_collision(2,0);
+    if (p0 && bl) set_collision(2,1);
+    if (p1 && pf) set_collision(3,0);
+    if (p1 && bl) set_collision(3,1);
+    if (m0 && pf) set_collision(4,0);
+    if (m0 && bl) set_collision(4,1);
+    if (m1 && pf) set_collision(5,0);
+    if (m1 && bl) set_collision(5,1);
+    if (bl && pf) set_collision(6,0);
+    if (p0 && p1) set_collision(7,0);
+    if (m0 && m1) set_collision(7,1);
+
+    std::uint8_t color_value = reg[0x09];
+    const bool pf_or_ball_priority = (reg[0x0a] & 0x04U) != 0;
+    if (pf_or_ball_priority && (pf || bl)) {
+      color_value = reg[0x08];
+    } else if (p0 || m0) {
+      color_value = reg[0x06];
+    } else if (p1 || m1) {
+      color_value = reg[0x07];
+    } else if (pf || bl) {
+      color_value = reg[0x08];
+    }
+
+    if ((reg[0x01] & 0x02U) != 0 || (hmove_blank_lines != 0 && scanline == 0)) {
+      color_value = 0;
+    }
+    const auto y = scanline;
+    if (y >= 0 && y < Height) {
+      pixels[static_cast<std::size_t>(y * Width + x)] = color(color_value);
+    }
+  }
+
+  void tick_color_clock() {
+    if (color_clock >= FirstVisibleClock) {
+      render_pixel(color_clock - FirstVisibleClock);
+    }
+    ++color_clock;
+    if (color_clock >= ColorClocksPerLine) {
+      color_clock = 0;
+      ++scanline;
+      if (scanline >= Height) {
+        scanline = 0;
+        ++frames;
+        std::fill(pixels.begin(), pixels.end(), 0xff000000U);
+      }
+      if (hmove_blank_lines != 0) --hmove_blank_lines;
+    }
+  }
+
+  void tick_cpu_cycle() {
+    tick_color_clock();
+    tick_color_clock();
+    tick_color_clock();
+  }
+
+  void reset() {
+    reg.fill(0);
+    collisions.fill(0);
+    color_clock = 0;
+    scanline = 0;
+    frames = 0;
+    wsync_pending = false;
+    hmove_blank_lines = 0;
+    player_x = {40,112};
+    missile_x = {40,112};
+    ball_x = 80;
+    std::fill(pixels.begin(), pixels.end(), 0xff000000U);
+  }
+
+  [[nodiscard]] std::uint8_t read(unsigned address) const {
+    address &= 0x0fU;
+    if (address < 8U) return collisions[address];
+    if (address >= 12U) {
+      const auto port = address - 12U;
+      if (port == 4U || port == 5U) {
+        const auto player = port - 4U;
+        return joystick[player].fire ? 0x00U : 0x80U;
+      }
+    }
+    return 0x80U;
+  }
+
+  void position_object(int& pos) {
+    pos = (color_clock - FirstVisibleClock + 5 + Width) % Width;
+  }
+
+  void write(unsigned address, std::uint8_t value) {
+    address &= 0x3fU;
+    reg[address] = value;
+    switch (address) {
+      case 0x02: wsync_pending = true; break;
+      case 0x10: position_object(player_x[0]); break;
+      case 0x11: position_object(player_x[1]); break;
+      case 0x12: position_object(missile_x[0]); break;
+      case 0x13: position_object(missile_x[1]); break;
+      case 0x14: position_object(ball_x); break;
+      case 0x2a: {
+        const auto motion = [](std::uint8_t v) {
+          int n = static_cast<int>((v >> 4U) & 0x0fU);
+          if (n >= 8) n -= 16;
+          return n;
+        };
+        player_x[0] = (player_x[0] - motion(reg[0x20]) + Width) % Width;
+        player_x[1] = (player_x[1] - motion(reg[0x21]) + Width) % Width;
+        missile_x[0] = (missile_x[0] - motion(reg[0x22]) + Width) % Width;
+        missile_x[1] = (missile_x[1] - motion(reg[0x23]) + Width) % Width;
+        ball_x = (ball_x - motion(reg[0x24]) + Width) % Width;
+        hmove_blank_lines = 1;
+        break;
+      }
+      case 0x2b:
+        for (unsigned i = 0x20; i <= 0x24; ++i) reg[i] = 0;
+        break;
+      case 0x2c: collisions.fill(0); break;
+      default: break;
+    }
+  }
+
+  [[nodiscard]] std::uint8_t take_wsync_stall() {
+    if (!wsync_pending) return 0;
+    wsync_pending = false;
+    const int cpu_in_line = color_clock / 3;
+    const int remaining = CpuCyclesPerLine - cpu_in_line;
+    return static_cast<std::uint8_t>(remaining == CpuCyclesPerLine ? 0 : remaining);
+  }
+};
+
+struct Riot {
+  std::array<std::uint8_t,128> ram{};
+  std::uint8_t swcha{0xff};
+  std::uint8_t swchb{0xff};
+  std::uint8_t swacnt{};
+  std::uint8_t swbcnt{};
+  std::uint8_t timer{};
+  std::uint16_t prescale{1};
+  std::uint16_t divider{1};
+  bool underflow{false};
+
+  void reset() {
+    ram.fill(0);
+    swcha = 0xff;
+    swchb = 0xff;
+    swacnt = 0;
+    swbcnt = 0;
+    timer = 0;
+    prescale = 1;
+    divider = 1;
+    underflow = false;
+  }
+
+  void tick(std::uint32_t cycles) {
+    while (cycles-- != 0U) {
+      if (divider > 1U) {
+        --divider;
+        continue;
+      }
+      divider = prescale;
+      if (timer == 0) {
+        timer = 0xff;
+        underflow = true;
+        prescale = 1;
+        divider = 1;
+      } else {
+        --timer;
+      }
+    }
+  }
+
+  [[nodiscard]] std::uint8_t read(unsigned address) const {
+    switch (address & 0x1fU) {
+      case 0x00: return swcha;
+      case 0x01: return swacnt;
+      case 0x02: return swchb;
+      case 0x03: return swbcnt;
+      case 0x04: return timer;
+      case 0x05: return underflow ? 0x80U : 0x00U;
+      default: return 0xffU;
+    }
+  }
+
+  void write(unsigned address, std::uint8_t value) {
+    switch (address & 0x1fU) {
+      case 0x00: swcha = value; break;
+      case 0x01: swacnt = value; break;
+      case 0x02: swchb = value; break;
+      case 0x03: swbcnt = value; break;
+      case 0x14: timer = value; prescale = 1; divider = 1; underflow = false; break;
+      case 0x15: timer = value; prescale = 8; divider = 8; underflow = false; break;
+      case 0x16: timer = value; prescale = 64; divider = 64; underflow = false; break;
+      case 0x17: timer = value; prescale = 1024; divider = 1024; underflow = false; break;
+      default: break;
+    }
+  }
+};
+
+} // namespace
+
+struct AtariMachine::Impl {
+  Cpu6507 cpu;
+  Cartridge cartridge;
+  std::array<std::uint8_t,128> ram{};
+  Tia tia;
+  Riot riot;
+  std::array<JoystickState,2> joystick{};
+  std::uint8_t switches{0xff};
+  std::uint64_t instruction_start{};
+  std::uint64_t elapsed_cycles{};
+  bool is_loaded{false};
+  std::string error;
+
+  void sync_to(std::uint64_t target) {
+    if (target <= elapsed_cycles) return;
+    auto delta = target - elapsed_cycles;
+    while (delta-- != 0U) {
+      tia.tick_cpu_cycle();
+      riot.tick(1);
+      ++elapsed_cycles;
+    }
+  }
+
+  [[nodiscard]] std::uint8_t read_bus(std::uint16_t raw_address) {
+    const auto address = static_cast<std::uint16_t>(raw_address & 0x1fffU);
+    if ((address & 0x1000U) != 0) {
+      return static_cast<std::uint8_t>(cartridge.read(address));
+    }
+    if ((address & 0x0080U) != 0) {
+      if ((address & 0x0200U) != 0) return riot.read(address);
+      return ram[address & 0x007fU];
+    }
+    return tia.read(address);
+  }
+
+  void write_bus(std::uint16_t raw_address, std::uint8_t value) {
+    const auto address = static_cast<std::uint16_t>(raw_address & 0x1fffU);
+    if ((address & 0x1000U) != 0) return;
+    if ((address & 0x0080U) != 0) {
+      if ((address & 0x0200U) != 0) riot.write(address,value);
+      else ram[address & 0x007fU] = value;
+      return;
+    }
+    tia.write(address,value);
+  }
+
+  void update_inputs() {
+    std::uint8_t directions = 0xff;
+    const auto set = [&directions](unsigned bit_index, bool pressed) {
+      if (pressed) directions &= static_cast<std::uint8_t>(~(1U << bit_index));
+    };
+    set(4,joystick[0].up);
+    set(5,joystick[0].down);
+    set(6,joystick[0].left);
+    set(7,joystick[0].right);
+    set(0,joystick[1].up);
+    set(1,joystick[1].down);
+    set(2,joystick[1].left);
+    set(3,joystick[1].right);
+    riot.swcha = directions;
+    riot.swchb = switches;
+    tia.joystick = joystick;
+  }
+};
+
+AtariMachine::AtariMachine() : impl_(std::make_unique<Impl>()) {}
+AtariMachine::~AtariMachine() = default;
+AtariMachine::AtariMachine(AtariMachine&&) noexcept = default;
+AtariMachine& AtariMachine::operator=(AtariMachine&&) noexcept = default;
+
+bool AtariMachine::load(Cartridge cartridge) {
+  if (cartridge.size() != 2048 && cartridge.size() != 4096) {
+    impl_->error = "Only raw 2 KiB and 4 KiB linear cartridges are supported.";
+    impl_->is_loaded = false;
+    return false;
+  }
+  impl_->cartridge = std::move(cartridge);
+  impl_->is_loaded = true;
+  reset();
+  return true;
+}
+
+void AtariMachine::reset() {
+  impl_->ram.fill(0);
+  impl_->tia.reset();
+  impl_->riot.reset();
+  impl_->elapsed_cycles = 0;
+  impl_->instruction_start = 0;
+  impl_->error.clear();
+  impl_->update_inputs();
+  if (impl_->is_loaded) impl_->cpu.reset(*this);
+}
+
+bool AtariMachine::loaded() const noexcept { return impl_->is_loaded; }
+const Cartridge& AtariMachine::cartridge() const noexcept { return impl_->cartridge; }
+const CpuState& AtariMachine::cpu_state() const noexcept { return impl_->cpu.state(); }
+std::span<const std::uint32_t> AtariMachine::framebuffer() const noexcept { return impl_->tia.pixels; }
+std::uint64_t AtariMachine::frame_count() const noexcept { return impl_->tia.frames; }
+std::uint64_t AtariMachine::cpu_cycles() const noexcept { return impl_->cpu.state().cycles; }
+std::string_view AtariMachine::last_error() const noexcept { return impl_->error; }
+
+void AtariMachine::set_joystick(unsigned player, JoystickState state) {
+  if (player >= 2) return;
+  impl_->joystick[player] = state;
+  impl_->update_inputs();
+}
+
+void AtariMachine::set_console_switches(std::uint8_t active_low_switches) noexcept {
+  impl_->switches = active_low_switches;
+  impl_->update_inputs();
+}
+
+void AtariMachine::begin_instruction(std::uint64_t total_cycles) {
+  impl_->instruction_start = total_cycles;
+  impl_->sync_to(total_cycles);
+}
+
+void AtariMachine::end_instruction(std::uint8_t cycles) {
+  impl_->sync_to(impl_->instruction_start + cycles);
+}
+
+std::uint8_t AtariMachine::read(std::uint16_t address,std::uint8_t cycle_offset) {
+  impl_->sync_to(impl_->instruction_start + cycle_offset);
+  return impl_->read_bus(address);
+}
+
+void AtariMachine::write(std::uint16_t address,std::uint8_t value,std::uint8_t cycle_offset) {
+  impl_->sync_to(impl_->instruction_start + cycle_offset);
+  impl_->write_bus(address,value);
+}
+
+CpuStepResult AtariMachine::step_instruction() {
+  if (!impl_->is_loaded) return {0,0,false};
+  impl_->update_inputs();
+  const auto result = impl_->cpu.step(*this);
+  if (!result.supported) {
+    impl_->error = "Unsupported 6502 opcode $" +
+        std::string(1,"0123456789ABCDEF"[(result.opcode >> 4U) & 0x0fU]) +
+        std::string(1,"0123456789ABCDEF"[result.opcode & 0x0fU]) +
+        " at PC $" +
+        std::string(1,"0123456789ABCDEF"[(impl_->cpu.state().pc >> 12U) & 0x0fU]) +
+        std::string(1,"0123456789ABCDEF"[(impl_->cpu.state().pc >> 8U) & 0x0fU]) +
+        std::string(1,"0123456789ABCDEF"[(impl_->cpu.state().pc >> 4U) & 0x0fU]) +
+        std::string(1,"0123456789ABCDEF"[impl_->cpu.state().pc & 0x0fU]);
+    return result;
+  }
+
+  const auto stall = impl_->tia.take_wsync_stall();
+  if (stall != 0) {
+    impl_->sync_to(impl_->elapsed_cycles + stall);
+    impl_->cpu.add_stall_cycles(stall);
+  }
+  return result;
+}
+
+MachineRunResult AtariMachine::run_frame(std::uint64_t max_cpu_cycles) {
+  MachineRunResult result;
+  if (!impl_->is_loaded) {
+    result.ok = false;
+    result.error = "No cartridge is loaded.";
+    return result;
+  }
+  const auto starting_frame = frame_count();
+  const auto starting_cycles = cpu_cycles();
+  while (frame_count() == starting_frame &&
+         cpu_cycles() - starting_cycles < max_cpu_cycles) {
+    const auto step = step_instruction();
+    ++result.instructions;
+    if (!step.supported) {
+      result.ok = false;
+      result.error = impl_->error;
+      break;
+    }
+  }
+  result.frame_advanced = frame_count() > starting_frame;
+  result.cpu_cycles = cpu_cycles() - starting_cycles;
+  if (result.ok && !result.frame_advanced) {
+    result.ok = false;
+    result.error = "Frame execution limit reached before the next frame. The ROM may be stalled or unsupported.";
+  }
+  return result;
+}
+
+MachineRunResult AtariMachine::run_frames(std::uint32_t frames,
+                                           std::uint64_t max_cpu_cycles_per_frame) {
+  MachineRunResult total;
+  for (std::uint32_t i = 0; i < frames; ++i) {
+    const auto current = run_frame(max_cpu_cycles_per_frame);
+    total.instructions += current.instructions;
+    total.cpu_cycles += current.cpu_cycles;
+    total.frame_advanced = total.frame_advanced || current.frame_advanced;
+    if (!current.ok) {
+      total.ok = false;
+      total.error = current.error;
+      return total;
+    }
+  }
+  return total;
+}
+
+bool AtariMachine::save_frame_ppm(const std::string& path,std::string& error) const {
+  std::ofstream output(path,std::ios::binary);
+  if (!output) {
+    error = "Could not open screenshot output: " + path;
+    return false;
+  }
+  output << "P6\n" << AtariMachine::ScreenWidth << " " << AtariMachine::NtscHeight << "\n255\n";
+  for (const auto pixel : impl_->tia.pixels) {
+    const char rgb[3] = {
+      static_cast<char>((pixel >> 16U) & 0xffU),
+      static_cast<char>((pixel >> 8U) & 0xffU),
+      static_cast<char>(pixel & 0xffU)
+    };
+    output.write(rgb,3);
+  }
+  if (!output) {
+    error = "Failed while writing screenshot output: " + path;
+    return false;
+  }
+  return true;
+}
+
+} // namespace atari2600
