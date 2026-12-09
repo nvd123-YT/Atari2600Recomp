@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <fstream>
 #include <string>
 
@@ -214,9 +215,16 @@ void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
 
   for (std::size_t i=0;i<state.paddle_values.size();++i) {
     if (state.gamepad!=nullptr) {
-      const Sint16 raw=SDL_GetGamepadAxis(state.gamepad,state.paddle_axes[i]);
-      state.paddle_values[i]=static_cast<std::uint8_t>(
-          (static_cast<std::uint32_t>(static_cast<int>(raw)+32768)*255U)/65535U);
+      const auto selected_axis=state.paddle_axes[i];
+      const Sint16 raw=SDL_GetGamepadAxis(state.gamepad,selected_axis);
+      if (selected_axis==SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+          selected_axis==SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+        state.paddle_values[i]=static_cast<std::uint8_t>(
+            (static_cast<std::uint32_t>(std::max<Sint16>(0,raw))*255U)/32767U);
+      } else {
+        state.paddle_values[i]=static_cast<std::uint8_t>(
+            (static_cast<std::uint32_t>(static_cast<int>(raw)+32768)*255U)/65535U);
+      }
     }
     if (nudge_keyboard_paddles) {
       const auto decrease=10U+i*2U;
