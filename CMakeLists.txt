@@ -119,21 +119,34 @@ endif()
 
 if(ATARI2600_BUILD_TESTS)
   enable_testing()
+
+  # Release builds define NDEBUG; tests must retain their assertions.
+  function(atari2600_enable_test_assertions target)
+    if(MSVC)
+      target_compile_options(${target} PRIVATE /UNDEBUG)
+    else()
+      target_compile_options(${target} PRIVATE -UNDEBUG)
+    endif()
+  endfunction()
   add_executable(atari2600-tests tests/cartridge_tests.cpp)
   target_link_libraries(atari2600-tests PRIVATE atari2600_core)
   add_test(NAME cartridge-tests COMMAND atari2600-tests)
+  atari2600_enable_test_assertions(atari2600-tests)
 
   add_executable(atari2600-cpu-tests tests/cpu6507_tests.cpp)
   target_link_libraries(atari2600-cpu-tests PRIVATE atari2600_core)
   add_test(NAME cpu6507-tests COMMAND atari2600-cpu-tests)
+  atari2600_enable_test_assertions(atari2600-cpu-tests)
 
   add_executable(atari2600-machine-tests tests/machine_tests.cpp)
   target_link_libraries(atari2600-machine-tests PRIVATE atari2600_core)
   add_test(NAME machine-tests COMMAND atari2600-machine-tests)
+  atari2600_enable_test_assertions(atari2600-machine-tests)
 
   add_executable(atari2600-recompiler-tests tests/recompiler_tests.cpp)
   target_link_libraries(atari2600-recompiler-tests PRIVATE atari2600_core)
   add_test(NAME recompiler-tests COMMAND atari2600-recompiler-tests)
+  atari2600_enable_test_assertions(atari2600-recompiler-tests)
 
   add_executable(atari2600-native-tests
     tests/native_recompiler_tests.cpp
@@ -141,6 +154,7 @@ if(ATARI2600_BUILD_TESTS)
   )
   target_link_libraries(atari2600-native-tests PRIVATE atari2600_core)
   add_test(NAME native-recompiler-tests COMMAND atari2600-native-tests)
+  atari2600_enable_test_assertions(atari2600-native-tests)
 
   # Build a known original test cartridge, run the real CLI recompiler, then
   # compile and execute every file emitted for a standalone generated game.
@@ -184,8 +198,24 @@ if(ATARI2600_BUILD_TESTS)
   )
   target_link_libraries(atari2600-generated-project-tests PRIVATE atari2600_core)
   add_test(NAME generated-native-project-tests COMMAND atari2600-generated-project-tests)
+  atari2600_enable_test_assertions(atari2600-generated-project-tests)
 
   add_executable(atari2600-exporter-tests tests/exporter_tests.cpp)
   target_link_libraries(atari2600-exporter-tests PRIVATE atari2600_core)
   add_test(NAME project-exporter-tests COMMAND atari2600-exporter-tests)
+  atari2600_enable_test_assertions(atari2600-exporter-tests)
+
+  # Export an original synthetic cartridge as a standalone source project,
+  # compile its launcher from the exported folder, and run its startup test.
+  add_test(NAME exported-project-build-and-startup
+    COMMAND ${CMAKE_COMMAND}
+      "-DCLI=$<TARGET_FILE:atari2600-cli>"
+      "-DFIXTURE_ROM=${NATIVE_PROJECT_TEST_DIR}/synthetic.a26"
+      "-DEXPORT_PARENT=${CMAKE_CURRENT_BINARY_DIR}/native-exported-project-test"
+      "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
+      "-DSDL3_SOURCE_DIR=${sdl3_SOURCE_DIR}"
+      "-DIMGUI_SOURCE_DIR=${imgui_SOURCE_DIR}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_exported_project.cmake")
+  set_tests_properties(exported-project-build-and-startup
+    PROPERTIES DEPENDS generated-native-project-tests)
 endif()
