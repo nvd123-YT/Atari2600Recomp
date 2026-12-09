@@ -77,5 +77,53 @@ int main() {
   const auto input_colored = std::count_if(input_pixels.begin(),input_pixels.end(),
       [](std::uint32_t pixel) { return pixel != 0xff000000U; });
   assert(input_colored > 1000);
+
+  // Paddle INPT0 uses the analog resistance to control how long the capacitor
+  // takes to charge after VBLANK releases the dump circuit.
+  const auto make_paddle_rom = [] {
+    std::vector<std::uint8_t> bytes(4096,0xea);
+    const std::uint8_t code[] = {
+        0xa9,0x80,0x85,0x01,      // dump paddle capacitors
+        0xa9,0x00,0x85,0x01,      // begin charging
+        0xa2,0x20,                // LDX #$20
+        0xca,0xd0,0xfd,            // delay: DEX / BNE delay
+        0xad,0x08,0x00,           // LDA INPT0
+        0x30,0x07,                // BMI charged
+        0xa9,0x00,0x85,0x09,      // not charged: black background
+        0x4c,0x00,0xf0,           // restart
+        0xa9,0x4e,0x85,0x09,      // charged: visible background
+        0x4c,0x00,0xf0            // restart
+    };
+    std::copy(std::begin(code),std::end(code),bytes.begin());
+    bytes[4092]=0x00;
+    bytes[4093]=0xf0;
+    return bytes;
+  };
+
+  auto fast_paddle_cart = atari2600::parse_cartridge(make_paddle_rom());
+  assert(fast_paddle_cart);
+  atari2600::AtariMachine fast_paddle;
+  assert(fast_paddle.load(fast_paddle_cart.cartridge));
+  fast_paddle.set_paddle(0,0);
+  const auto fast_result = fast_paddle.run_frame();
+  assert(fast_result.ok && fast_result.frame_advanced);
+  const auto fast_pixels = fast_paddle.framebuffer();
+  const auto fast_colored = std::count_if(fast_pixels.begin(),fast_pixels.end(),
+      [](std::uint32_t pixel) { return pixel != 0xff000000U; });
+  assert(fast_colored > 1000);
+
+  auto slow_paddle_cart = atari2600::parse_cartridge(make_paddle_rom());
+  assert(slow_paddle_cart);
+  atari2600::AtariMachine slow_paddle;
+  assert(slow_paddle.load(slow_paddle_cart.cartridge));
+  slow_paddle.set_paddle(0,255);
+  const auto slow_result = slow_paddle.run_frame();
+  assert(slow_result.ok && slow_result.frame_advanced);
+  const auto slow_pixels = slow_paddle.framebuffer();
+  const auto slow_colored = std::count_if(slow_pixels.begin(),slow_pixels.end(),
+      [](std::uint32_t pixel) { return pixel != 0xff000000U; });
+  assert(slow_colored < 1000);
+  assert(fast_paddle.paddle_position(0)==0);
+  assert(slow_paddle.paddle_position(0)==255);
   return 0;
 }
