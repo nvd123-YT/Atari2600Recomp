@@ -118,4 +118,47 @@ if(ATARI2600_BUILD_TESTS)
   )
   target_link_libraries(atari2600-native-tests PRIVATE atari2600_core)
   add_test(NAME native-recompiler-tests COMMAND atari2600-native-tests)
+
+  # Build a known original test cartridge, run the real CLI recompiler, then
+  # compile and execute every file emitted for a standalone generated game.
+  add_executable(atari2600-native-fixture-rom tests/native_fixture_rom.cpp)
+  set(NATIVE_PROJECT_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/native-project-test")
+  set(NATIVE_PROJECT_GENERATED_DIR "${NATIVE_PROJECT_TEST_DIR}/src/generated")
+  set(NATIVE_PROJECT_SOURCE_FILES
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_blocks.cpp"
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_blocks.hpp"
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_game_data.cpp"
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_game_data.hpp"
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_game_entry.cpp"
+  )
+  add_custom_command(
+    OUTPUT ${NATIVE_PROJECT_SOURCE_FILES}
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${NATIVE_PROJECT_GENERATED_DIR}"
+    COMMAND $<TARGET_FILE:atari2600-native-fixture-rom>
+            "${NATIVE_PROJECT_TEST_DIR}/synthetic.a26"
+    COMMAND $<TARGET_FILE:atari2600-cli> recompile
+            "${NATIVE_PROJECT_TEST_DIR}/synthetic.a26"
+            --output-dir "${NATIVE_PROJECT_GENERATED_DIR}"
+    DEPENDS atari2600-cli atari2600-native-fixture-rom
+            tests/native_fixture_rom.cpp
+    VERBATIM
+    COMMENT "Generating a standalone native game from an original test cartridge"
+  )
+  add_custom_target(atari2600-generate-native-project
+    DEPENDS ${NATIVE_PROJECT_SOURCE_FILES}
+  )
+  add_executable(atari2600-generated-project-tests
+    tests/generated_project_tests.cpp
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_blocks.cpp"
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_game_data.cpp"
+    "${NATIVE_PROJECT_GENERATED_DIR}/native_game_entry.cpp"
+  )
+  add_dependencies(atari2600-generated-project-tests atari2600-generate-native-project)
+  target_include_directories(atari2600-generated-project-tests PRIVATE
+    include
+    templates/launcher/include
+    "${NATIVE_PROJECT_GENERATED_DIR}"
+  )
+  target_link_libraries(atari2600-generated-project-tests PRIVATE atari2600_core)
+  add_test(NAME generated-native-project-tests COMMAND atari2600-generated-project-tests)
 endif()
