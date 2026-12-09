@@ -32,6 +32,9 @@ int main() {
   assert(std::filesystem::is_regular_file(result.project_directory/"src/generated/native_game_entry.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/machine.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomp-manifest.json"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"tests/native_startup.cpp"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"reports/symbols.csv"));
   assert(!std::filesystem::exists(result.project_directory/"game.a26"));
 
   const auto second=atari2600::ProjectExporter::export_project(

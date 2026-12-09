@@ -51,6 +51,7 @@ Every exported project must be self-contained and include a lightweight game lau
       input/
     platform/
   tests/
+    native_startup.cpp
     generated_smoke_tests.cpp
     runtime_regressions/
   reports/

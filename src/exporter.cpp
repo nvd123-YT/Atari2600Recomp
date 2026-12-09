@@ -146,14 +146,51 @@ std::string make_readme(const std::string& title,const Cartridge& cartridge) {
       << "Run the generated game-launcher executable (or app bundle on macOS).\n\n"
       << "## Default controls\n\n"
       << "- Joystick 1: arrow keys + Space; joystick 2: WASD + F.\n"
-      << "- Paddles: J/L, I/K, keypad 4/6 and 8/2. Gamepad sticks map to the four paddles.\n"
-      << "- F2 resets; F11 toggles fullscreen.\n\n"
+      << "- Joystick buttons and keyboard keys are remappable in Options (Escape).\n"
+      << "- Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.\n"
+      << "- F2 resets; F11 toggles fullscreen; Options includes display scaling, filtering, scanlines and audio volume.\n\n"
       << "## Provenance\n\n"
       << "- ROM SHA-256: " << cartridge.sha256 << "\n"
       << "- The original ROM file is not included; read-only cartridge data is embedded as generated C++.\n\n"
       << "## Distribution notice\n\n"
       << "Generated native code and embedded cartridge data can be derived from copyrighted games. "
       << "Only publish this repository when you hold the necessary distribution rights.\n";
+  return out.str();
+}
+
+
+std::string make_source_map(const RomAnalysis& analysis) {
+  std::map<std::uint16_t,std::uint16_t> block_for_instruction;
+  for (const auto& block : analysis.blocks)
+    for (const auto address : block.instructions)
+      block_for_instruction[address]=block.address;
+  std::ostringstream out;
+  out << "{\n  \"schema_version\": 1,\n  \"instructions\": [";
+  for (std::size_t i=0;i<analysis.instructions.size();++i) {
+    const auto& instruction=analysis.instructions[i];
+    const auto found=block_for_instruction.find(instruction.address);
+    if (i!=0) out << ',';
+    out << "\n    {\"rom_address\":\"$" << std::hex << std::uppercase
+        << instruction.address << "\",\"native_block\":\"$"
+        << (found==block_for_instruction.end()?instruction.address:found->second)
+        << "\",\"source\":\"src/generated/native_blocks.cpp\"}";
+  }
+  if (!analysis.instructions.empty()) out << '\n';
+  out << "  ]\n}\n";
+  return out.str();
+}
+
+std::string make_symbols_csv(const RomAnalysis& analysis) {
+  std::ostringstream out;
+  out << "address,opcode,mnemonic,addressing_mode,length,base_cycles\n";
+  for (const auto& instruction : analysis.instructions) {
+    out << "$" << std::hex << std::uppercase << instruction.address
+        << ",$" << static_cast<unsigned>(instruction.opcode)
+        << "," << instruction.info.mnemonic
+        << "," << instruction.info.addressing_mode
+        << "," << std::dec << static_cast<unsigned>(instruction.info.length)
+        << "," << static_cast<unsigned>(instruction.info.cycles) << '\n';
+  }
   return out.str();
 }
 
@@ -252,6 +289,7 @@ ProjectExportResult ProjectExporter::export_project(
     {"src/machine.cpp","src/runtime/machine.cpp"},
     {"templates/launcher/launcher_main.cpp","launcher/launcher_main.cpp"},
     {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},
+    {"templates/launcher/tests/native_startup.cpp","tests/native_startup.cpp"},
     {"templates/launcher/CMakeLists.txt","CMakeLists.txt"}
   };
   for (const auto& [source,destination] : runtime_files) {
@@ -272,10 +310,13 @@ ProjectExportResult ProjectExporter::export_project(
       !write("LICENSE.template",
           "Choose a license only if you have rights to redistribute all generated code/data.\n") ||
       !write("THIRD_PARTY_NOTICES.md",
-          "SDL3 is used by the standalone launcher under its zlib license. See https://github.com/libsdl-org/SDL.\n") ||
+          "SDL3 is used by the standalone launcher under its zlib license: https://github.com/libsdl-org/SDL.\n"
+          "Dear ImGui is used for the launcher options interface under the MIT license: https://github.com/ocornut/imgui.\n") ||
       !write(".gitignore","build/\n.DS_Store\n*.user\n") ||
       !write(".github/workflows/build.yml",make_workflow()) ||
       !write("reports/analysis.json",analysis.to_json(cartridge)) ||
+      !write("reports/source-map.json",make_source_map(analysis)) ||
+      !write("reports/symbols.csv",make_symbols_csv(analysis)) ||
       !write("reports/compatibility.md",
           "Status: native code generated; real gameplay is not yet certified.\n"
           "Static analysis only covers reachable, statically resolved code paths.\n"

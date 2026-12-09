@@ -30,7 +30,8 @@
 - Undocumented opcodes are reported as unsupported; no bank-switched cartridge mappers.
 - No external 6502 functional suite or Stella differential test has been run against this implementation.
 - No keypad or real paddle-dial hardware interface has been validated. Paddle input currently accepts gamepad axes and keyboard adjustments.
-- Native source folder exporter is implemented in the shared core and wired to GUI and CLI. It assembles generated native sources/data, runtime source/header closure, SDL3 launcher, build workflow, manifest, analysis and compatibility reports. Existing destinations are protected from overwrite.
+- Native source folder exporter is implemented in the shared core and wired to GUI and CLI. It assembles generated native sources/data, runtime source/header closure, SDL3 + Dear ImGui launcher, build workflow, manifest, analysis, source map, symbols CSV and compatibility reports. Existing destinations are protected from overwrite.
+- Standalone launcher options include integer scaling, smooth/nearest filtering, scanlines, fullscreen, audio mute/volume, keyboard/gamepad remapping and four paddle-axis mappings. Preferences are saved per generated game.
 - ZIP packaging, on-demand native compilation for unresolved/dynamic blocks, full launcher configuration/options, advanced debugger, save states, rewind and release packaging are not implemented.
 - The new synthetic native-project check does not certify commercial-game compatibility.
 - The generated adapter embeds cartridge read-data as a C++ array (not a separate .a26 file); this remains potentially copyrighted material.

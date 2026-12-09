@@ -410,21 +410,25 @@ int main() {
 
   while (running) {
     std::filesystem::path pending_export_parent;
+    std::string export_status_to_show;
     {
       std::lock_guard lock(state.export_mutex);
       if (state.export_folder_ready) {
         pending_export_parent=state.export_parent_folder;
         state.export_folder_ready=false;
       }
+      export_status_to_show=state.export_status;
     }
     if (!pending_export_parent.empty() && state.loaded) {
       const auto& cartridge=state.machine.cartridge();
       const auto analysis=atari2600::RomAnalyzer::analyze(cartridge);
       const auto result=atari2600::ProjectExporter::export_project(
           cartridge,analysis,pending_export_parent);
+      std::lock_guard lock(state.export_mutex);
       state.export_status=result.success
           ? "Native game project exported to: "+result.project_directory.string()
           : "Native project export failed: "+result.error;
+      export_status_to_show=state.export_status;
     }
 
     SDL_Event event;
@@ -541,8 +545,8 @@ int main() {
     }
     ImGui::EndDisabled();
 
-    if (!state.export_status.empty()) {
-      ImGui::TextWrapped("%s",state.export_status.c_str());
+    if (!export_status_to_show.empty()) {
+      ImGui::TextWrapped("%s",export_status_to_show.c_str());
     }
     if (!state.error.empty()) ImGui::TextColored(ImVec4(1,0.35F,0.30F,1),"%s",state.error.c_str());
     if (!state.runtime_error.empty()) ImGui::TextColored(ImVec4(1,0.55F,0.25F,1),"%s",state.runtime_error.c_str());
