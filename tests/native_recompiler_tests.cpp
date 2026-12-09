@@ -11,6 +11,8 @@
 #include <vector>
 
 int main() {
+  instantiate_native_opcode_templates();
+
   std::vector<std::uint8_t> rom(4096,0xea);
   // F000: LDA #$4E; STA COLUBK
   // F004: STA COLUBK; JMP $F004
