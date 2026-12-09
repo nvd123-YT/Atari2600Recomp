@@ -144,19 +144,19 @@ struct Tia {
 
     if (m0 && p0) set_collision(0,0);
     if (m0 && p1) set_collision(0,1);
-    if (m1 && p0) set_collision(1,0);
-    if (m1 && p1) set_collision(1,1);
-    if (p0 && pf) set_collision(2,0);
-    if (p0 && bl) set_collision(2,1);
-    if (p1 && pf) set_collision(3,0);
-    if (p1 && bl) set_collision(3,1);
-    if (m0 && pf) set_collision(4,0);
-    if (m0 && bl) set_collision(4,1);
-    if (m1 && pf) set_collision(5,0);
-    if (m1 && bl) set_collision(5,1);
-    if (bl && pf) set_collision(6,0);
-    if (p0 && p1) set_collision(7,0);
-    if (m0 && m1) set_collision(7,1);
+    if (m1 && p0) set_collision(1,1);
+    if (m1 && p1) set_collision(1,0);
+    if (p0 && pf) set_collision(2,1);
+    if (p0 && bl) set_collision(2,0);
+    if (p1 && pf) set_collision(3,1);
+    if (p1 && bl) set_collision(3,0);
+    if (m0 && pf) set_collision(4,1);
+    if (m0 && bl) set_collision(4,0);
+    if (m1 && pf) set_collision(5,1);
+    if (m1 && bl) set_collision(5,0);
+    if (bl && pf) set_collision(6,1);
+    if (p0 && p1) set_collision(7,1);
+    if (m0 && m1) set_collision(7,0);
 
     std::uint8_t color_value = reg[0x09];
     const bool pf_or_ball_priority = (reg[0x0a] & 0x04U) != 0;
