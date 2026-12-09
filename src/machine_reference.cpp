@@ -21,10 +21,16 @@ std::string unsupported_opcode_message(const CpuStepResult& step) {
 
 CpuStepResult AtariMachine::step_instruction() {
   if (!loaded()) return {0,0,false,0};
+  const auto starting_cycles=native_cpu_state().cycles;
   Cpu6507 reference;
   reference.set_state(native_cpu_state());
   const auto result=reference.step(native_cpu_bus());
-  native_cpu_state()=reference.state();
+  auto updated=reference.state();
+  // after_instruction() lets the shared TIA bus add WSYNC idle cycles while
+  // the reference CPU is operating on a temporary state object.
+  const auto hardware_stall=native_cpu_state().cycles-starting_cycles;
+  updated.cycles+=hardware_stall;
+  native_cpu_state()=updated;
   return result;
 }
 
