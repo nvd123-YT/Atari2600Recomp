@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(Atari2600Recomp VERSION 0.2.0 LANGUAGES CXX)
 
-# Avoid requiring a separately installed MSVC runtime on Windows releases.
 if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
@@ -60,6 +59,7 @@ endif()
 add_library(atari2600_core
   src/cartridge.cpp
   src/hash.cpp
+  src/cpu6507.cpp
 )
 target_include_directories(atari2600_core PUBLIC include)
 target_compile_features(atari2600_core PUBLIC cxx_std_20)
@@ -97,4 +97,8 @@ if(ATARI2600_BUILD_TESTS)
   add_executable(atari2600-tests tests/cartridge_tests.cpp)
   target_link_libraries(atari2600-tests PRIVATE atari2600_core)
   add_test(NAME cartridge-tests COMMAND atari2600-tests)
+
+  add_executable(atari2600-cpu-tests tests/cpu6507_tests.cpp)
+  target_link_libraries(atari2600-cpu-tests PRIVATE atari2600_core)
+  add_test(NAME cpu6507-tests COMMAND atari2600-cpu-tests)
 endif()

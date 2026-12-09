@@ -35,11 +35,11 @@ A workspace only becomes interactive when its advertised action is implemented. 
 
 The CLI is headless and scriptable. Its eventual command surface should include:
 
-- `info`, `validate`, `hash`, and `inspect` for cartridge metadata and preflight.
-- `analyze`, `disassemble`, `symbols`, and `report` for static analysis.
-- `recompile` and `export-project` for native source generation and project packaging.
-- `run`, `test`, `trace`, and `benchmark` for runtime verification and automation.
-- `--json` output for build systems, scripts, and other tooling.
+- info, validate, hash, and inspect for cartridge metadata and preflight.
+- analyze, disassemble, symbols, and report for static analysis.
+- recompile and export-project for native source generation and project packaging.
+- run, test, trace, and benchmark for runtime verification and automation.
+- JSON output for build systems, scripts, and other tooling.
 - Batch mode for processing a folder of user-supplied ROMs.
 
 The GUI must call the same library operations as the CLI; it must not maintain a second implementation.
@@ -60,19 +60,15 @@ The GUI must call the same library operations as the CLI; it must not maintain a
 
 ### Hardware runtime
 
-- 6507/6502-compatible execution, cycle accounting, decimal mode and undocumented instructions as required by validated titles.
-- TIA video generated at color-clock resolution; writes must take effect at the correct beam position.
-- TIA two-channel audio and collision latches.
-- RIOT 6532 RAM, timer, I/O, and console switches.
-- Joystick, paddle, keypad, and other controller support as each interface is implemented.
-- NTSC and PAL timing profiles.
-- Cartridge mapper abstraction, beginning with 2 KiB and 4 KiB linear ROMs and adding bank-switching schemes only with tests.
-- Save states, deterministic input recording/playback, frame advance, rewind, and reset.
-- Optional compatibility fallback for execution paths that cannot safely be statically translated.
+- <badge color="success">Implemented foundation</badge> NMOS 6507 interpreter for all 151 documented 6502 opcodes, with addressing modes, decimal ADC/SBC, relative branches, the indirect-JMP page-wrap behavior, and cycle-counted instruction execution.
+- Instruction-relative bus read/write timestamps, including dummy reads and read-modify-write bus operations needed by memory-mapped hardware.
+- Unsupported undocumented opcodes fail explicitly instead of being misinterpreted as NOPs. Unofficial opcodes used by actual ROMs still need to be analyzed and implemented as required.
+- **Not implemented yet:** integrated Atari system bus, TIA video/audio/collisions, RIOT 6532, controller input, NTSC/PAL frame scheduler, save states, and a playable game runtime.
+- **Not implemented yet:** stable-block native translation and generated standalone runtime packaging.
 
 ### Testing and diagnostics
 
-- Unit tests for CPU instructions, addressing modes, flags, bus mapping, RIOT, TIA registers, and timing.
+- Unit tests for cartridge parsing, SHA-256, CPU instructions, addressing modes, flags, bus mapping, RIOT, TIA registers, and timing.
 - CPU validation vectors and hand-authored hardware test ROMs.
 - Deterministic trace comparison against a trusted reference such as Stella.
 - Per-game smoke tests and recorded known-good test sessions.
@@ -101,6 +97,6 @@ The GUI must call the same library operations as the CLI; it must not maintain a
 
 ## Honest current status
 
-The current branch adds SHA-256 cartridge identification to the existing 2 KiB/4 KiB loader. The CLI's `hash` command outputs a lowercase digest, and the GUI displays it with a copy button. The CPU, TIA, RIOT, playable game runtime, native code generator, debugger, save states, and generated-project exporter are still **not implemented**. Oink! is the only supplied test image so far; its file size and SHA-256 are recorded in `GAME_COMPATIBILITY.md`, but it has not been run.
+The shared core has a working cartridge loader, SHA-256 fingerprinting, and the first 6507 CPU engine. Unit tests currently cover SHA-256 known vectors, file loading, immediate loads, zero-page stores, register increments, ADC, CMP, conditional branches, indexed-page crossing, CPX/CPY, decimal addition, and explicit illegal-opcode rejection. This does **not** establish game compatibility: TIA/RIOT and the system bus are not connected, the interpreter has not been validated against a full external CPU test suite, and no game is playable yet.
 
-The first required milestone is not a polished mock UI. It is an end-to-end, original test cartridge that executes, draws a frame, responds to input, and can be tested automatically. The native recompiler and generated project export follow on top of a verified hardware runtime.
+The GUI and CLI still only expose cartridge inspection and hashing. Native block recompilation and the standalone GitHub project exporter are not implemented. Oink! is the only supplied commercial test image so far; its size and SHA-256 are recorded in GAME_COMPATIBILITY.md, but it has not been run.
