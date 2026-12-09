@@ -57,7 +57,10 @@ if(ATARI2600_BUILD_GUI)
   target_link_libraries(atari2600_imgui PUBLIC SDL3::SDL3)
 endif()
 
-add_library(atari2600_core src/cartridge.cpp)
+add_library(atari2600_core
+  src/cartridge.cpp
+  src/hash.cpp
+)
 target_include_directories(atari2600_core PUBLIC include)
 target_compile_features(atari2600_core PUBLIC cxx_std_20)
 

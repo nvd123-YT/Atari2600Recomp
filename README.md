@@ -1,26 +1,52 @@
 # Atari 2600 Recomp
 
-A cross-platform Atari 2600 development suite with separate **GUI** and **CLI** frontends sharing one core library. The long-term goal is static recompilation of 6507 game code into native host code, with a cycle-accurate Atari hardware runtime.
+A cross-platform Atari 2600 **recompilation and development suite** with separate GUI and CLI frontends sharing one core. The goal is to turn user-supplied 6507 cartridge code into native host source and a standalone game project that users can download, inspect, build, and publish in their own GitHub repositories.
 
-> **Development status:** the current build provides cartridge loading, validation, and inspection. It does not run games yet. CPU execution, TIA video/audio, RIOT timing, and native code generation remain active implementation work.
+> **Current status:** early foundation only. The GUI and CLI currently load, validate, inspect, and SHA-256-hash standard 2 KiB / 4 KiB ROM images. They do not execute games or generate native code yet. The generated-project exporter, CPU, TIA, RIOT, debugger, and save-state system are not implemented. See [the feature roadmap](docs/FEATURES.md) for planned capabilities and [the compatibility tracker](docs/GAME_COMPATIBILITY.md) for per-game status.
 
-## Frontends
+## GUI and CLI
 
-### GUI
-Launch `atari2600-gui` (macOS installs a native `.app` bundle). The GUI provides a ROM picker, cartridge details, and the planned game library.
+### Desktop GUI
 
-### CLI
+The GUI is planned as a full development workspace: game library, cartridge inspector, static analysis, native recompiler, debugger, graphics/audio/input configuration, testing and diagnostics, and project export. The export workflow will create a local folder or ZIP containing generated C++ source, standalone runtime code, CMake files, tests, reports, license notices, and GitHub Actions workflows. You will create and push the GitHub repository yourself; no GitHub sign-in is required.
+
+### Headless CLI
+
+The CLI is scriptable and will expose the same core capabilities for validation, analysis, recompilation, project export, reports, testing, and benchmarking. Current commands:
+
 ```sh
 atari2600-cli help
 atari2600-cli validate "Oink! (USA).a26"
 atari2600-cli info "Oink! (USA).a26"
+atari2600-cli hash "Oink! (USA).a26"
 ```
 
-The CLI is headless and does not require SDL. Its current commands inspect and validate cartridge images; a game execution command will be added when the CPU/TIA runtime is ready.
+The `hash` command prints only the lowercase SHA-256 digest, making it easy to use in scripts and compatibility reports. Native recompilation and play commands are not available yet.
+
+## Product features
+
+The feature set is designed to make this useful beyond launching old games:
+
+- **Native game projects:** readable generated C++ with a standalone runtime, build scripts, CI, reports, and source maps.
+- **Developer tools:** disassembly, control-flow graphs, symbols, instruction stepping, breakpoints, memory/register inspection, traces, and profiling.
+- **Player features:** save states, rewind, frame advance, controller profiles, per-game settings, screenshots, palette options, and CRT filters.
+- **Accuracy and testing:** color-clock-aware TIA, cycle-counted CPU, deterministic input replay, test ROMs, regression tests, and reference trace comparison.
+- **Workflow:** batch CLI operations, JSON output, local project export, and no mandatory account/cloud connection.
+
+Feature states are tracked in [docs/FEATURES.md](docs/FEATURES.md); project export requirements are specified in [docs/PROJECT_EXPORT.md](docs/PROJECT_EXPORT.md).
+
+## Initial compatibility targets
+
+- Oink!
+- Barnstorming
+- Pitfall!
+- Yars' Revenge
+
+The uploaded Oink! image is a 4,096-byte raw cartridge. The other games still need user-supplied images and independent validation. No commercial ROM images are committed or included in release packages.
 
 ## Build from source
 
-Requirements: CMake 3.24+, a C++20 compiler, Git, and internet access on the first configure. CMake fetches pinned SDL3 and Dear ImGui sources for the GUI build.
+Requirements: CMake 3.24+, a C++20 compiler, Git, and internet access for the first GUI configure. CMake fetches pinned SDL3 and Dear ImGui sources for the GUI build.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -29,43 +55,24 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --install build --prefix dist
 ```
 
-Build only the CLI (no SDL3 or GUI dependencies):
+Build only the CLI without SDL3/ImGui:
+
 ```sh
 cmake -S . -B build-cli -DATARI2600_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build-cli --config Release --parallel
 ```
 
-Linux source builds need the SDL3 development dependencies for X11/Wayland, audio, and graphics. The GitHub Actions workflows install these automatically.
+Tagged releases are intended to provide portable Windows, macOS, and Linux packages with runtime dependencies bundled. Package formats and release assets must be verified by CI before being described as available.
 
-## Bundled releases
+## Technical direction
 
-Tagged releases are intended to publish self-contained packages for Windows, macOS, and Linux. SDL3 is statically linked in the GUI build; Dear ImGui is compiled into the GUI. The CLI has no SDL dependency. No separate emulator or developer tool installation should be required to run a release package.
+The Atari 2600 is timing-sensitive: TIA register writes affect the picture as the beam moves, so a frame-at-a-time approximation is not sufficient. The project will use a cycle-accounted hardware runtime as the correctness foundation, then translate stable 6507 basic blocks to native code with a safe fallback for unresolved or dynamic paths. Stella is a behavioral reference and differential-testing oracle, not the planned application runtime.
 
-## Initial game targets
-
-The first compatibility targets are:
-- Oink!
-- Barnstorming
-- Pitfall!
-- Yars' Revenge
-
-The uploaded Oink! image was inspected as a 4,096-byte raw cartridge. The other titles will be validated against their actual user-supplied ROM images before being marked compatible. No commercial ROM images are stored in this repository or included in releases.
-
-## Architecture and accuracy
-
-1. **Cartridge loader** — validates raw 2 KiB and 4 KiB images and maps the 13-bit 6507 address bus.
-2. **Analyzer** — disassembles instructions, discovers control flow, and identifies memory-mapped I/O.
-3. **Recompiler** — translates reachable 6507 basic blocks to native host code, with safe handling for dynamic control flow.
-4. **Runtime** — cycle-accounted 6507 CPU, TIA video/audio, RIOT RAM/timer/I/O, controllers, and console switches.
-5. **Frontends** — GUI and CLI use the same core and generated-game format.
-
-The Atari 2600 is unusually timing-sensitive: TIA writes happen while the television image is being drawn. A frame-at-a-time approximation is not sufficient for games that use mid-scanline effects. Stella is a behavioral reference and differential-testing oracle, not the intended product runtime.
-
-References: [Stella](https://stella-emu.github.io/) · [Stella documentation](https://stella-emu.github.io/docs/) · [Atari 2600 hardware overview](https://en.wikipedia.org/wiki/Atari_2600_hardware).
+References: [Stella](https://stella-emu.github.io/) · [Stella documentation](https://stella-emu.github.io/docs/) · [Atari 2600 programming guide](https://www.atariage.com/2600/programming/2600_101/docs/stella.html).
 
 ## ROM handling
 
-Use only ROM images you are legally entitled to use. Supported initial raw image sizes are exactly 2,048 and 4,096 bytes. Bank-switched cartridges and cartridge coprocessors are not supported by the current loader/runtime.
+Use only ROM images you are legally entitled to use. The current loader supports exactly 2,048-byte and 4,096-byte raw images; it does not yet implement bank switching. Generated native code and extracted assets may themselves be copyrighted, so users must have distribution rights before publishing an exported project.
 
 ## License
 

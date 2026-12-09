@@ -42,7 +42,7 @@ void SDLCALL on_file_selected(void* userdata, const char* const* files, int) {
   state.error.clear();
   state.loaded = true;
 }
-}
+} // namespace
 
 int main() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
@@ -113,28 +113,30 @@ int main() {
       loaded = state.loaded;
     }
 
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!loaded);
-    ImGui::Button("Play game (runtime in development)", ImVec2(270, 36));
-    ImGui::EndDisabled();
-
     ImGui::Spacing();
     if (!error.empty()) {
       ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.30F, 1.0F), "%s", error.c_str());
     }
 
     if (loaded) {
-      ImGui::BeginChild("CartridgeDetails", ImVec2(0, 150), true);
+      ImGui::BeginChild("CartridgeDetails", ImVec2(0, 220), true);
       ImGui::Text("Loaded: %s", cartridge.source.filename().string().c_str());
       ImGui::Text("ROM size: %zu bytes (%zu KiB)", cartridge.size(), cartridge.size() / 1024);
       ImGui::Text("Cartridge type: %s", cartridge.size() == 4096 ? "4K linear" : "2K linear");
       ImGui::Text("Reset vector: $%04X", cartridge.reset_vector);
+      ImGui::Separator();
+      ImGui::TextUnformatted("SHA-256");
+      ImGui::TextWrapped("%s", cartridge.sha256.c_str());
+      ImGui::SameLine();
+      if (ImGui::Button("Copy hash")) SDL_SetClipboardText(cartridge.sha256.c_str());
       ImGui::TextColored(ImVec4(0.45F, 0.85F, 0.55F, 1.0F), "Cartridge validation passed.");
       ImGui::EndChild();
     } else {
-      ImGui::BeginChild("Welcome", ImVec2(0, 150), true);
+      ImGui::BeginChild("Welcome", ImVec2(0, 180), true);
       ImGui::TextWrapped("Open a legally obtained .a26, .bin, or .rom image to inspect it. "
                          "The first target is standard 2 KiB and 4 KiB cartridges.");
+      ImGui::TextWrapped("The ROM inspector reports a SHA-256 digest so you can identify "
+                         "an exact dump and compare it with test records.");
       ImGui::EndChild();
     }
 
@@ -146,10 +148,10 @@ int main() {
     ImGui::BulletText("Yars' Revenge");
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextWrapped("Current development stage: cartridge loading and inspection. "
-                       "6507 execution, cycle-accurate TIA video/audio, and native "
-                       "recompilation are not implemented yet. A loaded ROM is not "
-                       "playable until those components are complete.");
+    ImGui::TextWrapped("Current development stage: cartridge loading, validation, and hashing. "
+                       "6507 execution, cycle-accurate TIA video/audio, and native recompilation "
+                       "are not implemented yet. A loaded ROM is not playable until those "
+                       "components are complete.");
 
     ImGui::End();
     ImGui::Render();
