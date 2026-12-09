@@ -121,6 +121,12 @@ const Table& instructions() {
     put(t,0xf0,Op::BEQ,Mode::Relative,2);
     put(t,0x24,Op::BIT,Mode::ZeroPage,3);
     put(t,0x2c,Op::BIT,Mode::Absolute,4);
+    put(t,0xc0,Op::CPY,Mode::Immediate,2);
+    put(t,0xc4,Op::CPY,Mode::ZeroPage,3);
+    put(t,0xcc,Op::CPY,Mode::Absolute,4);
+    put(t,0xe0,Op::CPX,Mode::Immediate,2);
+    put(t,0xe4,Op::CPX,Mode::ZeroPage,3);
+    put(t,0xec,Op::CPX,Mode::Absolute,4);
 
     // Control flow.
     put(t,0x4c,Op::JMP,Mode::Absolute,3);
