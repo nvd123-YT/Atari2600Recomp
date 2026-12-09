@@ -2,7 +2,7 @@
 
 A cross-platform Atari 2600 **recompilation and development suite** with separate GUI and CLI frontends sharing one core. The goal is to turn user-supplied 6507 cartridge code into native host source and a standalone game project that users can download, inspect, build, and publish in their own GitHub repositories.
 
-> **Current status:** early foundation only. The GUI and CLI currently load, validate, and inspect standard 2 KiB / 4 KiB ROM images. They do not execute games or generate native code yet. The generated-project exporter, CPU, TIA, RIOT, debugger, and save-state system are not implemented. See [the feature roadmap](docs/FEATURES.md) for planned capabilities and [the compatibility tracker](docs/GAME_COMPATIBILITY.md) for per-game status.
+> **Current status:** early foundation only. The GUI and CLI currently load, validate, inspect, and SHA-256-hash standard 2 KiB / 4 KiB ROM images. They do not execute games or generate native code yet. The generated-project exporter, CPU, TIA, RIOT, debugger, and save-state system are not implemented. See [the feature roadmap](docs/FEATURES.md) for planned capabilities and [the compatibility tracker](docs/GAME_COMPATIBILITY.md) for per-game status.
 
 ## GUI and CLI
 
@@ -18,9 +18,10 @@ The CLI is scriptable and will expose the same core capabilities for validation,
 atari2600-cli help
 atari2600-cli validate "Oink! (USA).a26"
 atari2600-cli info "Oink! (USA).a26"
+atari2600-cli hash "Oink! (USA).a26"
 ```
 
-At present, only `help`, `validate`, and `info` are implemented.
+The `hash` command prints only the lowercase SHA-256 digest, making it easy to use in scripts and compatibility reports. Native recompilation and play commands are not available yet.
 
 ## Product features
 
