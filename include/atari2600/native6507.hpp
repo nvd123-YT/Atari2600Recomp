@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atari2600/cpu6507.hpp"
+#include "atari2600/cpu_state.hpp"
 
 #include <array>
 #include <cstdint>
@@ -165,45 +165,45 @@ inline constexpr auto kInstructionTable=make_instruction_table();
 inline void set_flag(CpuState& state,std::uint8_t flag,bool value) noexcept {
   if (value) state.status|=flag;
   else state.status=static_cast<std::uint8_t>(state.status&~flag);
-  state.status=static_cast<std::uint8_t>((state.status|Cpu6507::Unused)&~Cpu6507::Break);
+  state.status=static_cast<std::uint8_t>((state.status|CpuFlags::Unused)&~CpuFlags::Break);
 }
 
 inline void set_nz(CpuState& state,std::uint8_t value) noexcept {
-  set_flag(state,Cpu6507::Zero,value==0);
-  set_flag(state,Cpu6507::Negative,(value&0x80U)!=0);
+  set_flag(state,CpuFlags::Zero,value==0);
+  set_flag(state,CpuFlags::Negative,(value&0x80U)!=0);
 }
 
 inline void adc(CpuState& state,std::uint8_t value) noexcept {
-  const auto carry=static_cast<std::uint16_t>((state.status&Cpu6507::Carry)!=0);
+  const auto carry=static_cast<std::uint16_t>((state.status&CpuFlags::Carry)!=0);
   const auto binary=static_cast<std::uint16_t>(state.a)+value+carry;
   const auto binary_result=static_cast<std::uint8_t>(binary);
-  set_flag(state,Cpu6507::Overflow,
+  set_flag(state,CpuFlags::Overflow,
       ((~(state.a^value)&(state.a^binary_result))&0x80U)!=0);
-  if ((state.status&Cpu6507::Decimal)!=0) {
+  if ((state.status&CpuFlags::Decimal)!=0) {
     std::uint16_t low=(state.a&0x0fU)+(value&0x0fU)+carry;
     std::uint16_t high=(state.a>>4U)+(value>>4U);
     if (low>9U) low+=6U;
     if (low>0x0fU) ++high;
     if (high>9U) high+=6U;
-    set_flag(state,Cpu6507::Carry,high>0x0fU);
+    set_flag(state,CpuFlags::Carry,high>0x0fU);
     state.a=static_cast<std::uint8_t>((high<<4U)|(low&0x0fU));
-    set_flag(state,Cpu6507::Zero,binary_result==0);
-    set_flag(state,Cpu6507::Negative,(binary_result&0x80U)!=0);
+    set_flag(state,CpuFlags::Zero,binary_result==0);
+    set_flag(state,CpuFlags::Negative,(binary_result&0x80U)!=0);
   } else {
-    set_flag(state,Cpu6507::Carry,binary>0xffU);
+    set_flag(state,CpuFlags::Carry,binary>0xffU);
     state.a=binary_result;
     set_nz(state,state.a);
   }
 }
 
 inline void sbc(CpuState& state,std::uint8_t value) noexcept {
-  const auto borrow=static_cast<int>((state.status&Cpu6507::Carry)==0);
+  const auto borrow=static_cast<int>((state.status&CpuFlags::Carry)==0);
   const auto binary=static_cast<int>(state.a)-static_cast<int>(value)-borrow;
   const auto binary_result=static_cast<std::uint8_t>(binary);
-  set_flag(state,Cpu6507::Carry,binary>=0);
-  set_flag(state,Cpu6507::Overflow,
+  set_flag(state,CpuFlags::Carry,binary>=0);
+  set_flag(state,CpuFlags::Overflow,
       (((state.a^binary_result)&(state.a^value))&0x80U)!=0);
-  if ((state.status&Cpu6507::Decimal)!=0) {
+  if ((state.status&CpuFlags::Decimal)!=0) {
     int low=static_cast<int>(state.a&0x0fU)-static_cast<int>(value&0x0fU)-borrow;
     int high=static_cast<int>(state.a>>4U)-static_cast<int>(value>>4U);
     if (low<0) { low-=6; --high; }
@@ -211,8 +211,8 @@ inline void sbc(CpuState& state,std::uint8_t value) noexcept {
     state.a=static_cast<std::uint8_t>(
         ((static_cast<unsigned int>(high)<<4U)&0xf0U)|
         (static_cast<unsigned int>(low)&0x0fU));
-    set_flag(state,Cpu6507::Zero,binary_result==0);
-    set_flag(state,Cpu6507::Negative,(binary_result&0x80U)!=0);
+    set_flag(state,CpuFlags::Zero,binary_result==0);
+    set_flag(state,CpuFlags::Negative,(binary_result&0x80U)!=0);
   } else {
     state.a=binary_result;
     set_nz(state,state.a);
@@ -259,8 +259,8 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
     state.pc=static_cast<std::uint16_t>(instruction_address+2U);
     push(state,bus,static_cast<std::uint8_t>(state.pc>>8U),2);
     push(state,bus,static_cast<std::uint8_t>(state.pc),3);
-    push(state,bus,static_cast<std::uint8_t>(state.status|Cpu6507::Break|Cpu6507::Unused),4);
-    state.status|=Cpu6507::InterruptDisable;
+    push(state,bus,static_cast<std::uint8_t>(state.status|CpuFlags::Break|CpuFlags::Unused),4);
+    state.status|=CpuFlags::InterruptDisable;
     const auto low=bus.read(0xfffe,5);
     const auto high=bus.read(0xffff,6);
     state.pc=static_cast<std::uint16_t>(low|(static_cast<std::uint16_t>(high)<<8U));
@@ -291,7 +291,7 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
     (void)bus.read(static_cast<std::uint16_t>(instruction_address+1U),1);
     (void)bus.read(static_cast<std::uint16_t>(0x0100U|state.sp),2);
     state.status=static_cast<std::uint8_t>(
-        (pull(state,bus,3)|Cpu6507::Unused)&~Cpu6507::Break);
+        (pull(state,bus,3)|CpuFlags::Unused)&~CpuFlags::Break);
     const auto low=pull(state,bus,4);
     const auto high=pull(state,bus,5);
     state.pc=static_cast<std::uint16_t>(low|
@@ -319,14 +319,14 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
       instruction.operation==Operation::BNE || instruction.operation==Operation::BPL ||
       instruction.operation==Operation::BVC || instruction.operation==Operation::BVS) {
     bool take=false;
-    if constexpr (instruction.operation==Operation::BCC) take=(state.status&Cpu6507::Carry)==0;
-    else if constexpr (instruction.operation==Operation::BCS) take=(state.status&Cpu6507::Carry)!=0;
-    else if constexpr (instruction.operation==Operation::BEQ) take=(state.status&Cpu6507::Zero)!=0;
-    else if constexpr (instruction.operation==Operation::BMI) take=(state.status&Cpu6507::Negative)!=0;
-    else if constexpr (instruction.operation==Operation::BNE) take=(state.status&Cpu6507::Zero)==0;
-    else if constexpr (instruction.operation==Operation::BPL) take=(state.status&Cpu6507::Negative)==0;
-    else if constexpr (instruction.operation==Operation::BVC) take=(state.status&Cpu6507::Overflow)==0;
-    else if constexpr (instruction.operation==Operation::BVS) take=(state.status&Cpu6507::Overflow)!=0;
+    if constexpr (instruction.operation==Operation::BCC) take=(state.status&CpuFlags::Carry)==0;
+    else if constexpr (instruction.operation==Operation::BCS) take=(state.status&CpuFlags::Carry)!=0;
+    else if constexpr (instruction.operation==Operation::BEQ) take=(state.status&CpuFlags::Zero)!=0;
+    else if constexpr (instruction.operation==Operation::BMI) take=(state.status&CpuFlags::Negative)!=0;
+    else if constexpr (instruction.operation==Operation::BNE) take=(state.status&CpuFlags::Zero)==0;
+    else if constexpr (instruction.operation==Operation::BPL) take=(state.status&CpuFlags::Negative)==0;
+    else if constexpr (instruction.operation==Operation::BVC) take=(state.status&CpuFlags::Overflow)==0;
+    else if constexpr (instruction.operation==Operation::BVS) take=(state.status&CpuFlags::Overflow)!=0;
     if (take) {
       const auto before=state.pc;
       const auto displacement=static_cast<std::int8_t>(operand_low);
@@ -345,13 +345,13 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
                        instruction.mode==Mode::Accumulator) {
     (void)bus.read(static_cast<std::uint16_t>(instruction_address+1U),1);
     auto value=state.a;
-    if constexpr (instruction.operation==Operation::CLC) set_flag(state,Cpu6507::Carry,false);
-    else if constexpr (instruction.operation==Operation::SEC) set_flag(state,Cpu6507::Carry,true);
-    else if constexpr (instruction.operation==Operation::CLD) set_flag(state,Cpu6507::Decimal,false);
-    else if constexpr (instruction.operation==Operation::SED) set_flag(state,Cpu6507::Decimal,true);
-    else if constexpr (instruction.operation==Operation::CLI) set_flag(state,Cpu6507::InterruptDisable,false);
-    else if constexpr (instruction.operation==Operation::SEI) set_flag(state,Cpu6507::InterruptDisable,true);
-    else if constexpr (instruction.operation==Operation::CLV) set_flag(state,Cpu6507::Overflow,false);
+    if constexpr (instruction.operation==Operation::CLC) set_flag(state,CpuFlags::Carry,false);
+    else if constexpr (instruction.operation==Operation::SEC) set_flag(state,CpuFlags::Carry,true);
+    else if constexpr (instruction.operation==Operation::CLD) set_flag(state,CpuFlags::Decimal,false);
+    else if constexpr (instruction.operation==Operation::SED) set_flag(state,CpuFlags::Decimal,true);
+    else if constexpr (instruction.operation==Operation::CLI) set_flag(state,CpuFlags::InterruptDisable,false);
+    else if constexpr (instruction.operation==Operation::SEI) set_flag(state,CpuFlags::InterruptDisable,true);
+    else if constexpr (instruction.operation==Operation::CLV) set_flag(state,CpuFlags::Overflow,false);
     else if constexpr (instruction.operation==Operation::DEX) { --state.x; set_nz(state,state.x); }
     else if constexpr (instruction.operation==Operation::DEY) { --state.y; set_nz(state,state.y); }
     else if constexpr (instruction.operation==Operation::INX) { ++state.x; set_nz(state,state.x); }
@@ -365,31 +365,31 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
     else if constexpr (instruction.operation==Operation::PHA) {
       push(state,bus,state.a,2);
     } else if constexpr (instruction.operation==Operation::PHP) {
-      push(state,bus,static_cast<std::uint8_t>(state.status|Cpu6507::Break|Cpu6507::Unused),2);
+      push(state,bus,static_cast<std::uint8_t>(state.status|CpuFlags::Break|CpuFlags::Unused),2);
     } else if constexpr (instruction.operation==Operation::PLA) {
       (void)bus.read(static_cast<std::uint16_t>(0x0100U|state.sp),2);
       state.a=pull(state,bus,3); set_nz(state,state.a);
     } else if constexpr (instruction.operation==Operation::PLP) {
       (void)bus.read(static_cast<std::uint16_t>(0x0100U|state.sp),2);
       state.status=static_cast<std::uint8_t>(
-          (pull(state,bus,3)|Cpu6507::Unused)&~Cpu6507::Break);
+          (pull(state,bus,3)|CpuFlags::Unused)&~CpuFlags::Break);
     } else if constexpr (instruction.operation==Operation::ASL ||
                          instruction.operation==Operation::LSR ||
                          instruction.operation==Operation::ROL ||
                          instruction.operation==Operation::ROR) {
       if constexpr (instruction.operation==Operation::ASL) {
-        set_flag(state,Cpu6507::Carry,(value&0x80U)!=0);
+        set_flag(state,CpuFlags::Carry,(value&0x80U)!=0);
         value=static_cast<std::uint8_t>(value<<1U);
       } else if constexpr (instruction.operation==Operation::LSR) {
-        set_flag(state,Cpu6507::Carry,(value&1U)!=0);
+        set_flag(state,CpuFlags::Carry,(value&1U)!=0);
         value=static_cast<std::uint8_t>(value>>1U);
       } else if constexpr (instruction.operation==Operation::ROL) {
-        const auto carry=static_cast<std::uint8_t>((state.status&Cpu6507::Carry)!=0);
-        set_flag(state,Cpu6507::Carry,(value&0x80U)!=0);
+        const auto carry=static_cast<std::uint8_t>((state.status&CpuFlags::Carry)!=0);
+        set_flag(state,CpuFlags::Carry,(value&0x80U)!=0);
         value=static_cast<std::uint8_t>((value<<1U)|carry);
       } else {
-        const auto carry=static_cast<std::uint8_t>((state.status&Cpu6507::Carry)!=0);
-        set_flag(state,Cpu6507::Carry,(value&1U)!=0);
+        const auto carry=static_cast<std::uint8_t>((state.status&CpuFlags::Carry)!=0);
+        set_flag(state,CpuFlags::Carry,(value&1U)!=0);
         value=static_cast<std::uint8_t>((value>>1U)|(carry<<7U));
       }
       state.a=value;
@@ -473,7 +473,7 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
 
   if (!immediate && !is_store) value=bus.read(address,data_cycle);
   const auto compare=[&](std::uint8_t reg,std::uint8_t operand) {
-    set_flag(state,Cpu6507::Carry,reg>=operand);
+    set_flag(state,CpuFlags::Carry,reg>=operand);
     set_nz(state,static_cast<std::uint8_t>(reg-operand));
   };
 
@@ -489,9 +489,9 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
   else if constexpr (instruction.operation==Operation::CPX) compare(state.x,value);
   else if constexpr (instruction.operation==Operation::CPY) compare(state.y,value);
   else if constexpr (instruction.operation==Operation::BIT) {
-    set_flag(state,Cpu6507::Zero,(state.a&value)==0);
-    set_flag(state,Cpu6507::Negative,(value&0x80U)!=0);
-    set_flag(state,Cpu6507::Overflow,(value&0x40U)!=0);
+    set_flag(state,CpuFlags::Zero,(state.a&value)==0);
+    set_flag(state,CpuFlags::Negative,(value&0x80U)!=0);
+    set_flag(state,CpuFlags::Overflow,(value&0x40U)!=0);
   } else if constexpr (is_store) {
     const auto store_value=instruction.operation==Operation::STA ? state.a :
         (instruction.operation==Operation::STX ? state.x : state.y);
@@ -499,18 +499,18 @@ inline void execute(CpuState& state,CpuBus& bus,std::uint16_t instruction_addres
   } else if constexpr (is_rmw) {
     auto result=value;
     if constexpr (instruction.operation==Operation::ASL) {
-      set_flag(state,Cpu6507::Carry,(value&0x80U)!=0);
+      set_flag(state,CpuFlags::Carry,(value&0x80U)!=0);
       result=static_cast<std::uint8_t>(value<<1U);
     } else if constexpr (instruction.operation==Operation::LSR) {
-      set_flag(state,Cpu6507::Carry,(value&1U)!=0);
+      set_flag(state,CpuFlags::Carry,(value&1U)!=0);
       result=static_cast<std::uint8_t>(value>>1U);
     } else if constexpr (instruction.operation==Operation::ROL) {
-      const auto carry=static_cast<std::uint8_t>((state.status&Cpu6507::Carry)!=0);
-      set_flag(state,Cpu6507::Carry,(value&0x80U)!=0);
+      const auto carry=static_cast<std::uint8_t>((state.status&CpuFlags::Carry)!=0);
+      set_flag(state,CpuFlags::Carry,(value&0x80U)!=0);
       result=static_cast<std::uint8_t>((value<<1U)|carry);
     } else if constexpr (instruction.operation==Operation::ROR) {
-      const auto carry=static_cast<std::uint8_t>((state.status&Cpu6507::Carry)!=0);
-      set_flag(state,Cpu6507::Carry,(value&1U)!=0);
+      const auto carry=static_cast<std::uint8_t>((state.status&CpuFlags::Carry)!=0);
+      set_flag(state,CpuFlags::Carry,(value&1U)!=0);
       result=static_cast<std::uint8_t>((value>>1U)|(carry<<7U));
     } else if constexpr (instruction.operation==Operation::INC) {
       result=static_cast<std::uint8_t>(value+1U);

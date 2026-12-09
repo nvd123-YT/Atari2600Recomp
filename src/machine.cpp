@@ -456,7 +456,7 @@ struct Riot {
 } // namespace
 
 struct AtariMachine::Impl {
-  Cpu6507 cpu;
+  CpuState cpu{};
   Cartridge cartridge;
   std::array<std::uint8_t,128> ram{};
   Tia tia;
@@ -549,15 +549,28 @@ void AtariMachine::reset() {
   impl_->instruction_start = 0;
   impl_->error.clear();
   impl_->update_inputs();
-  if (impl_->is_loaded) impl_->cpu.reset(*this);
+  impl_->cpu = {};
+  impl_->cpu.sp = 0xfd;
+  impl_->cpu.status = static_cast<std::uint8_t>(
+      CpuFlags::InterruptDisable | CpuFlags::Unused);
+  if (impl_->is_loaded) {
+    begin_instruction(0);
+    for (std::uint8_t cycle=0;cycle<5;++cycle) {
+      (void)read(static_cast<std::uint16_t>(0x0100U|impl_->cpu.sp),cycle);
+    }
+    const auto low=read(0xfffc,5);
+    const auto high=read(0xfffd,6);
+    impl_->cpu.pc=static_cast<std::uint16_t>(
+        low|(static_cast<std::uint16_t>(high)<<8U));
+    impl_->cpu.cycles=7;
+    end_instruction(7);
+  }
 }
 
 bool AtariMachine::loaded() const noexcept { return impl_->is_loaded; }
 const Cartridge& AtariMachine::cartridge() const noexcept { return impl_->cartridge; }
-const CpuState& AtariMachine::cpu_state() const noexcept { return impl_->cpu.state(); }
-CpuState& AtariMachine::native_cpu_state() noexcept {
-  return impl_->cpu.mutable_state_for_native();
-}
+const CpuState& AtariMachine::cpu_state() const noexcept { return impl_->cpu; }
+CpuState& AtariMachine::native_cpu_state() noexcept { return impl_->cpu; }
 CpuBus& AtariMachine::native_cpu_bus() noexcept { return *this; }
 std::span<const std::uint32_t> AtariMachine::framebuffer() const noexcept { return impl_->tia.pixels; }
 std::vector<float> AtariMachine::take_audio_samples() {
@@ -566,7 +579,7 @@ std::vector<float> AtariMachine::take_audio_samples() {
   return samples;
 }
 std::uint64_t AtariMachine::frame_count() const noexcept { return impl_->tia.frames; }
-std::uint64_t AtariMachine::cpu_cycles() const noexcept { return impl_->cpu.state().cycles; }
+std::uint64_t AtariMachine::cpu_cycles() const noexcept { return impl_->cpu.cycles; }
 std::string_view AtariMachine::last_error() const noexcept { return impl_->error; }
 
 void AtariMachine::set_joystick(unsigned player, JoystickState state) {
@@ -619,34 +632,8 @@ void AtariMachine::after_instruction() {
   const auto stall=impl_->tia.take_wsync_stall();
   if (stall!=0) {
     impl_->sync_to(impl_->elapsed_cycles+stall);
-    impl_->cpu.add_stall_cycles(stall);
+    impl_->cpu.cycles+=stall;
   }
-}
-
-CpuStepResult AtariMachine::step_instruction() {
-  if (!impl_->is_loaded) return {0,0,false};
-  impl_->update_inputs();
-  const auto result = impl_->cpu.step(*this);
-  if (!result.supported) {
-    const auto address = result.instruction_address;
-    const auto hex = "0123456789ABCDEF";
-    impl_->error = "Unsupported 6502 opcode $" +
-        std::string(1,hex[(result.opcode >> 4U) & 0x0fU]) +
-        std::string(1,hex[result.opcode & 0x0fU]) +
-        " at address $" +
-        std::string(1,hex[(address >> 12U) & 0x0fU]) +
-        std::string(1,hex[(address >> 8U) & 0x0fU]) +
-        std::string(1,hex[(address >> 4U) & 0x0fU]) +
-        std::string(1,hex[address & 0x0fU]);
-    return result;
-  }
-
-  const auto stall = impl_->tia.take_wsync_stall();
-  if (stall != 0) {
-    impl_->sync_to(impl_->elapsed_cycles + stall);
-    impl_->cpu.add_stall_cycles(stall);
-  }
-  return result;
 }
 
 MachineRunResult AtariMachine::run_native_frame(
@@ -698,51 +685,6 @@ MachineRunResult AtariMachine::run_native_frames(
     if (!current.ok) {
       total.ok=false;
       total.error=current.error;
-      return total;
-    }
-  }
-  return total;
-}
-
-MachineRunResult AtariMachine::run_frame(std::uint64_t max_cpu_cycles) {
-  MachineRunResult result;
-  if (!impl_->is_loaded) {
-    result.ok = false;
-    result.error = "No cartridge is loaded.";
-    return result;
-  }
-  const auto starting_frame = frame_count();
-  const auto starting_cycles = cpu_cycles();
-  while (frame_count() == starting_frame &&
-         cpu_cycles() - starting_cycles < max_cpu_cycles) {
-    const auto step = step_instruction();
-    ++result.instructions;
-    if (!step.supported) {
-      result.ok = false;
-      result.error = impl_->error;
-      break;
-    }
-  }
-  result.frame_advanced = frame_count() > starting_frame;
-  result.cpu_cycles = cpu_cycles() - starting_cycles;
-  if (result.ok && !result.frame_advanced) {
-    result.ok = false;
-    result.error = "Frame execution limit reached before the next frame. The ROM may be stalled or unsupported.";
-  }
-  return result;
-}
-
-MachineRunResult AtariMachine::run_frames(std::uint32_t frames,
-                                           std::uint64_t max_cpu_cycles_per_frame) {
-  MachineRunResult total;
-  for (std::uint32_t i = 0; i < frames; ++i) {
-    const auto current = run_frame(max_cpu_cycles_per_frame);
-    total.instructions += current.instructions;
-    total.cpu_cycles += current.cpu_cycles;
-    total.frame_advanced = total.frame_advanced || current.frame_advanced;
-    if (!current.ok) {
-      total.ok = false;
-      total.error = current.error;
       return total;
     }
   }

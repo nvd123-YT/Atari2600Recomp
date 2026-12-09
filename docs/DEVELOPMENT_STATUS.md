@@ -35,6 +35,7 @@
 - ZIP packaging, on-demand native compilation for unresolved/dynamic blocks, full launcher configuration/options, advanced debugger, save states, rewind and release packaging are not implemented.
 - The new synthetic native-project check does not certify commercial-game compatibility.
 - The generated adapter embeds cartridge read-data as a C++ array (not a separate .a26 file); this remains potentially copyrighted material.
+- Exported runtime is now separated from the workbench interpreter: it includes `cpu_state.hpp` but excludes `cpu6507.hpp` and `cpu6507.cpp`. The reference stepping path is in a separate `machine_reference.cpp` compiled only into the main workbench.
 - The first code generator only covers statically discovered documented opcodes; generated Oink! code has not yet passed a host compiler or gameplay test.
 - The reference interpreter is a development test oracle only and is not the intended exported game execution model.
 

@@ -31,6 +31,9 @@ int main() {
   assert(std::filesystem::is_regular_file(result.project_directory/"include/generated/native_blocks.hpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/generated/native_game_entry.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/machine.cpp"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"include/atari2600/cpu_state.hpp"));
+  assert(!std::filesystem::exists(result.project_directory/"include/atari2600/cpu6507.hpp"));
+  assert(!std::filesystem::exists(result.project_directory/"src/runtime/cpu6507.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomp-manifest.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/"tests/native_startup.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));

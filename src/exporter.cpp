@@ -281,12 +281,11 @@ ProjectExportResult ProjectExporter::export_project(
   const std::vector<std::pair<std::filesystem::path,std::filesystem::path>> runtime_files{
     {"include/atari2600/cartridge.hpp","include/atari2600/cartridge.hpp"},
     {"include/atari2600/hash.hpp","include/atari2600/hash.hpp"},
-    {"include/atari2600/cpu6507.hpp","include/atari2600/cpu6507.hpp"},
+    {"include/atari2600/cpu_state.hpp","include/atari2600/cpu_state.hpp"},
     {"include/atari2600/machine.hpp","include/atari2600/machine.hpp"},
     {"include/atari2600/native6507.hpp","include/atari2600/native6507.hpp"},
     {"src/cartridge.cpp","src/runtime/cartridge.cpp"},
     {"src/hash.cpp","src/runtime/hash.cpp"},
-    {"src/cpu6507.cpp","src/runtime/cpu6507.cpp"},
     {"src/machine.cpp","src/runtime/machine.cpp"},
     {"templates/launcher/launcher_main.cpp","launcher/launcher_main.cpp"},
     {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},

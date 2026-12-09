@@ -63,6 +63,7 @@ add_library(atari2600_core
   src/hash.cpp
   src/cpu6507.cpp
   src/machine.cpp
+  src/machine_reference.cpp
   src/recompiler.cpp
   src/exporter.cpp
 )
@@ -100,11 +101,11 @@ install(DIRECTORY templates/launcher
 )
 install(DIRECTORY include/atari2600
   DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/include
+  PATTERN "cpu6507.hpp" EXCLUDE
 )
 install(FILES
   src/cartridge.cpp
   src/hash.cpp
-  src/cpu6507.cpp
   src/machine.cpp
   DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/src
 )

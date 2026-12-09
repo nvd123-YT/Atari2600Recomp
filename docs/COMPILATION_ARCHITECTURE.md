@@ -4,7 +4,7 @@
 
 The product is **not an Atari 2600 emulator**. The intended game deliverable is native host code generated from the cartridge program, built into an independent game project, and started through that project's own launcher.
 
-The current 6507 interpreter and TIA/RIOT test harness are development-only reference tools. They let us exercise bus behavior and compare instruction/timing results while the native recompiler is being built. They are not the release path and must not be copied into exported projects as the primary way to execute the game.
+The current 6507 interpreter and TIA/RIOT test harness are development-only reference tools. The native game runtime uses a separate CPU state/bus interface and does not include or link the interpreter. They let us exercise bus behavior and compare instruction/timing results while the native recompiler is being built. They are not the release path and must not be copied into exported projects as the primary way to execute the game.
 
 ## Compilation pipeline
 

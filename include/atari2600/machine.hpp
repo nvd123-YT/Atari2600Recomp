@@ -1,7 +1,7 @@
 #pragma once
 
 #include "atari2600/cartridge.hpp"
-#include "atari2600/cpu6507.hpp"
+#include "atari2600/cpu_state.hpp"
 
 #include <cstdint>
 #include <cstddef>
