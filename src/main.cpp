@@ -6,6 +6,7 @@
 #include <imgui_impl_sdlrenderer3.h>
 
 #include <filesystem>
+#include <mutex>
 #include <string>
 
 namespace {
@@ -13,11 +14,24 @@ struct AppState {
   atari2600::Cartridge cartridge;
   std::string error;
   bool loaded{false};
+  std::mutex mutex;
+};
+
+const SDL_DialogFileFilter kRomFilters[] = {
+    {"Atari 2600 ROMs", "a26;bin;rom;2k;4k"},
+    {"All files", "*"}
 };
 
 void SDLCALL on_file_selected(void* userdata, const char* const* files, int) {
   auto& state = *static_cast<AppState*>(userdata);
-  if (files == nullptr || files[0] == nullptr) return;
+  std::lock_guard lock(state.mutex);
+  if (files == nullptr) {
+    state.error = SDL_GetError();
+    state.loaded = false;
+    return;
+  }
+  if (files[0] == nullptr) return;
+
   const auto result = atari2600::load_cartridge(std::filesystem::path(files[0]));
   if (!result) {
     state.error = result.error;
@@ -86,31 +100,35 @@ int main() {
     ImGui::Separator();
 
     if (ImGui::Button("Open ROM...", ImVec2(150, 36))) {
-      const SDL_DialogFileFilter filters[] = {
-          {"Atari 2600 ROMs", "a26;bin;rom;2k;4k"},
-          {"All files", "*"}
-      };
-      SDL_ShowOpenFileDialog(on_file_selected, &state, window, filters, 2, nullptr, false);
+      SDL_ShowOpenFileDialog(on_file_selected, &state, window, kRomFilters, 2, nullptr, false);
+    }
+
+    std::string error;
+    atari2600::Cartridge cartridge;
+    bool loaded = false;
+    {
+      std::lock_guard lock(state.mutex);
+      error = state.error;
+      cartridge = state.cartridge;
+      loaded = state.loaded;
     }
 
     ImGui::SameLine();
-    ImGui::BeginDisabled(!state.loaded);
+    ImGui::BeginDisabled(!loaded);
     ImGui::Button("Play game (runtime in development)", ImVec2(270, 36));
     ImGui::EndDisabled();
 
     ImGui::Spacing();
-    if (!state.error.empty()) {
-      ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.30F, 1.0F), "%s", state.error.c_str());
+    if (!error.empty()) {
+      ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.30F, 1.0F), "%s", error.c_str());
     }
 
-    if (state.loaded) {
+    if (loaded) {
       ImGui::BeginChild("CartridgeDetails", ImVec2(0, 150), true);
-      ImGui::Text("Loaded: %s", state.cartridge.source.filename().string().c_str());
-      ImGui::Text("ROM size: %zu bytes (%zu KiB)", state.cartridge.size(),
-                  state.cartridge.size() / 1024);
-      ImGui::Text("Cartridge type: %s",
-                  state.cartridge.size() == 4096 ? "4K linear" : "2K linear");
-      ImGui::Text("Reset vector: $%04X", state.cartridge.reset_vector);
+      ImGui::Text("Loaded: %s", cartridge.source.filename().string().c_str());
+      ImGui::Text("ROM size: %zu bytes (%zu KiB)", cartridge.size(), cartridge.size() / 1024);
+      ImGui::Text("Cartridge type: %s", cartridge.size() == 4096 ? "4K linear" : "2K linear");
+      ImGui::Text("Reset vector: $%04X", cartridge.reset_vector);
       ImGui::TextColored(ImVec4(0.45F, 0.85F, 0.55F, 1.0F), "Cartridge validation passed.");
       ImGui::EndChild();
     } else {
