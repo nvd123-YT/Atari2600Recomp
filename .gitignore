@@ -1,0 +1,9 @@
+/build/
+/cmake-build-*/
+/out/
+/dist/
+*.dSYM/
+.DS_Store
+*.rom
+*.bin
+*.a26
