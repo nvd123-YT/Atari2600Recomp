@@ -528,6 +528,11 @@ bool AtariMachine::loaded() const noexcept { return impl_->is_loaded; }
 const Cartridge& AtariMachine::cartridge() const noexcept { return impl_->cartridge; }
 const CpuState& AtariMachine::cpu_state() const noexcept { return impl_->cpu.state(); }
 std::span<const std::uint32_t> AtariMachine::framebuffer() const noexcept { return impl_->tia.pixels; }
+std::vector<float> AtariMachine::take_audio_samples() {
+  std::vector<float> samples;
+  samples.swap(impl_->tia.audio_samples);
+  return samples;
+}
 std::uint64_t AtariMachine::frame_count() const noexcept { return impl_->tia.frames; }
 std::uint64_t AtariMachine::cpu_cycles() const noexcept { return impl_->cpu.state().cycles; }
 std::string_view AtariMachine::last_error() const noexcept { return impl_->error; }
