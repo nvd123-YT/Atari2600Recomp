@@ -126,13 +126,9 @@ int main() {
       ImGui::Text("Reset vector: $%04X", cartridge.reset_vector);
       ImGui::Separator();
       ImGui::TextUnformatted("SHA-256");
-      ImGui::InputText("##sha256", const_cast<char*>(cartridge.sha256.c_str()),
-                       cartridge.sha256.size() + 1,
-                       ImGuiInputTextFlags_ReadOnly);
+      ImGui::TextWrapped("%s", cartridge.sha256.c_str());
       ImGui::SameLine();
-      if (ImGui::Button("Copy hash")) {
-        SDL_SetClipboardText(cartridge.sha256.c_str());
-      }
+      if (ImGui::Button("Copy hash")) SDL_SetClipboardText(cartridge.sha256.c_str());
       ImGui::TextColored(ImVec4(0.45F, 0.85F, 0.55F, 1.0F), "Cartridge validation passed.");
       ImGui::EndChild();
     } else {
