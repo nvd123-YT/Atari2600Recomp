@@ -555,6 +555,10 @@ void AtariMachine::reset() {
 bool AtariMachine::loaded() const noexcept { return impl_->is_loaded; }
 const Cartridge& AtariMachine::cartridge() const noexcept { return impl_->cartridge; }
 const CpuState& AtariMachine::cpu_state() const noexcept { return impl_->cpu.state(); }
+CpuState& AtariMachine::native_cpu_state() noexcept {
+  return impl_->cpu.mutable_state_for_native();
+}
+CpuBus& AtariMachine::native_cpu_bus() noexcept { return *this; }
 std::span<const std::uint32_t> AtariMachine::framebuffer() const noexcept { return impl_->tia.pixels; }
 std::vector<float> AtariMachine::take_audio_samples() {
   std::vector<float> samples;
@@ -609,6 +613,14 @@ std::uint8_t AtariMachine::read(std::uint16_t address,std::uint8_t cycle_offset)
 void AtariMachine::write(std::uint16_t address,std::uint8_t value,std::uint8_t cycle_offset) {
   impl_->sync_to(impl_->instruction_start + cycle_offset);
   impl_->write_bus(address,value);
+}
+
+void AtariMachine::after_instruction() {
+  const auto stall=impl_->tia.take_wsync_stall();
+  if (stall!=0) {
+    impl_->sync_to(impl_->elapsed_cycles+stall);
+    impl_->cpu.add_stall_cycles(stall);
+  }
 }
 
 CpuStepResult AtariMachine::step_instruction() {
