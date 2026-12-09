@@ -307,12 +307,13 @@ void Cpu6507::sbc(std::uint8_t value) noexcept {
 
 CpuStepResult Cpu6507::step(CpuBus& bus) {
   bus.begin_instruction(state_.cycles);
+  const auto instruction_address = state_.pc;
   const auto opcode = fetch(bus, 0);
-  const auto finish = [this, &bus, opcode](std::uint8_t cycles,
+  const auto finish = [this, &bus, opcode, instruction_address](std::uint8_t cycles,
                                            bool supported = true) {
     state_.cycles += cycles;
     bus.end_instruction(cycles);
-    return CpuStepResult{opcode, cycles, supported};
+    return CpuStepResult{opcode, cycles, supported, instruction_address};
   };
   const auto instruction = instructions()[opcode];
   if (instruction.op == Op::Invalid) return finish(0, false);
