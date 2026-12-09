@@ -513,7 +513,7 @@ int main() {
 
     ImGui::TextUnformatted("ATARI 2600 RECOMP");
     ImGui::SameLine();
-    ImGui::TextDisabled("Native recompilation workbench");
+    ImGui::TextDisabled("Native recompilation workbench · peripheral reference tools");
     ImGui::Separator();
 
     if (ImGui::Button("Open ROM...",ImVec2(130,32))) {
@@ -521,7 +521,7 @@ int main() {
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.loaded);
-    if (ImGui::Button(state.playing ? "Pause" : "Play",ImVec2(90,32))) {
+    if (ImGui::Button(state.playing ? "Pause Reference" : "Run Reference",ImVec2(150,32))) {
       state.playing=!state.playing;
       next_frame_deadline=SDL_GetTicksNS();
     }
@@ -532,7 +532,7 @@ int main() {
       next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Step Frame",ImVec2(110,32))) {
+    if (ImGui::Button("Step Reference Frame",ImVec2(180,32))) {
       request_frame_step=true;
       state.playing=false;
     }
