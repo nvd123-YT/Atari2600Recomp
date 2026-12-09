@@ -10,6 +10,8 @@ namespace atari2600 {
 class CpuBus {
 public:
   virtual ~CpuBus() = default;
+  virtual void begin_instruction(std::uint64_t) {}
+  virtual void end_instruction(std::uint8_t) {}
   [[nodiscard]] virtual std::uint8_t read(std::uint16_t address,
                                           std::uint8_t cycle_offset) = 0;
   virtual void write(std::uint16_t address, std::uint8_t value,
