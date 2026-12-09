@@ -26,6 +26,10 @@ struct Tia {
   std::array<std::uint8_t, 0x40> reg{};
   std::array<std::uint8_t, 8> collisions{};
   std::array<JoystickState, 2> joystick{};
+  std::array<std::uint8_t, 4> paddle_position{128,128,128,128};
+  std::array<bool, 2> paddle_fire{false,false};
+  std::uint32_t paddle_charge_cycles{};
+  bool paddle_charging{false};
   std::array<std::uint8_t, 2> audio_state{0,0};
   std::array<std::uint16_t, 2> audio_divider{};
   std::array<std::uint8_t, 2> poly4{0x0f,0x0f};
@@ -261,6 +265,9 @@ struct Tia {
   }
 
   void tick_cpu_cycle() {
+    if (paddle_charging && (reg[0x01] & 0x80U) == 0) {
+      ++paddle_charge_cycles;
+    }
     if (++audio_clock_phase >= 38U) {
       audio_clock_phase = 0;
       clock_audio_chip();
@@ -291,6 +298,10 @@ struct Tia {
     audio_sample_phase = 0;
     audio_dc_filter = 0.0F;
     audio_samples.clear();
+    paddle_charge_cycles = 0;
+    paddle_charging = false;
+    paddle_position = {128,128,128,128};
+    paddle_fire = {false,false};
     player_x = {40,112};
     missile_x = {40,112};
     ball_x = 80;
@@ -300,12 +311,15 @@ struct Tia {
   [[nodiscard]] std::uint8_t read(unsigned address) const {
     address &= 0x0fU;
     if (address < 8U) return collisions[address];
-    if (address >= 12U) {
-      const auto port = address - 12U;
-      if (port == 4U || port == 5U) {
-        const auto player = port - 4U;
-        return joystick[player].fire ? 0x00U : 0x80U;
-      }
+    if (address >= 8U && address <= 11U) {
+      const auto paddle = address - 8U;
+      const auto threshold = 32U + static_cast<std::uint32_t>(paddle_position[paddle]) * 7U;
+      return paddle_charging && paddle_charge_cycles < threshold ? 0x00U : 0x80U;
+    }
+    if (address == 12U || address == 13U) {
+      const auto player = address - 12U;
+      const bool pressed = joystick[player].fire || paddle_fire[player];
+      return pressed ? 0x00U : 0x80U;
     }
     return 0x80U;
   }
@@ -316,8 +330,18 @@ struct Tia {
 
   void write(unsigned address, std::uint8_t value) {
     address &= 0x3fU;
+    const auto previous = reg[address];
     reg[address] = value;
     switch (address) {
+      case 0x01:
+        if ((value & 0x80U) != 0) {
+          paddle_charge_cycles = 0;
+          paddle_charging = false;
+        } else if (!paddle_charging || (previous & 0x80U) != 0) {
+          paddle_charge_cycles = 0;
+          paddle_charging = true;
+        }
+        break;
       case 0x02: wsync_pending = true; break;
       case 0x10: position_object(player_x[0]); break;
       case 0x11: position_object(player_x[1]); break;
@@ -438,6 +462,8 @@ struct AtariMachine::Impl {
   Tia tia;
   Riot riot;
   std::array<JoystickState,2> joystick{};
+  std::array<std::uint8_t,4> paddle_position{128,128,128,128};
+  std::array<bool,2> paddle_fire{false,false};
   std::uint8_t switches{0xff};
   std::uint64_t instruction_start{};
   std::uint64_t elapsed_cycles{};
@@ -493,6 +519,8 @@ struct AtariMachine::Impl {
     riot.swcha_input = directions;
     riot.swchb_input = switches;
     tia.joystick = joystick;
+    tia.paddle_position = paddle_position;
+    tia.paddle_fire = paddle_fire;
   }
 };
 
@@ -541,6 +569,22 @@ void AtariMachine::set_joystick(unsigned player, JoystickState state) {
   if (player >= 2) return;
   impl_->joystick[player] = state;
   impl_->update_inputs();
+}
+
+void AtariMachine::set_paddle(unsigned paddle, std::uint8_t position) {
+  if (paddle >= impl_->paddle_position.size()) return;
+  impl_->paddle_position[paddle] = position;
+  impl_->update_inputs();
+}
+
+void AtariMachine::set_paddle_fire(unsigned player, bool pressed) {
+  if (player >= 2) return;
+  impl_->paddle_fire[player] = pressed;
+  impl_->update_inputs();
+}
+
+std::uint8_t AtariMachine::paddle_position(unsigned paddle) const noexcept {
+  return paddle < impl_->paddle_position.size() ? impl_->paddle_position[paddle] : 128;
 }
 
 void AtariMachine::set_console_switches(std::uint8_t active_low_switches) noexcept {
