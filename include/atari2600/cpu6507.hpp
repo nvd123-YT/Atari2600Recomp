@@ -52,6 +52,7 @@ public:
 
   void reset(CpuBus& bus);
   [[nodiscard]] CpuStepResult step(CpuBus& bus);
+  void add_stall_cycles(std::uint64_t cycles) noexcept { state_.cycles += cycles; }
 
   [[nodiscard]] const CpuState& state() const noexcept { return state_; }
   void set_state(CpuState state) noexcept;
