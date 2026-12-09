@@ -88,8 +88,8 @@ int analyze_rom(int argc,char** argv,bool disassemble) {
 
 
 int recompile_rom(int argc,char** argv) {
-  if (argc!=5 || std::string_view(argv[3])!="--output") {
-    std::cerr << "Usage: atari2600-cli recompile <rom> --output <native_blocks.cpp>\n";
+  if (argc!=5 || std::string_view(argv[3])!="--output-dir") {
+    std::cerr << "Usage: atari2600-cli recompile <rom> --output-dir <generated-src>\n";
     return 2;
   }
   const auto loaded=atari2600::load_cartridge(argv[2]);
@@ -103,35 +103,41 @@ int recompile_rom(int argc,char** argv) {
     std::cerr << "Native recompilation refused: " << compiled.error << '\n';
     return 3;
   }
-  const std::filesystem::path source_path(argv[4]);
-  auto header_path=source_path;
-  header_path.replace_extension(".hpp");
-  std::ofstream output(source_path,std::ios::binary);
-  if (!output) {
-    std::cerr << "Could not open native source output: " << source_path.string() << '\n';
+  const std::filesystem::path output_directory(argv[4]);
+  std::error_code directory_error;
+  std::filesystem::create_directories(output_directory,directory_error);
+  if (directory_error) {
+    std::cerr << "Could not create native source directory: "
+              << directory_error.message() << '\n';
     return 4;
   }
-  output << compiled.source;
-  if (!output) {
-    std::cerr << "Failed writing native source output: " << source_path.string() << '\n';
+  const auto write_file=[&](const char* filename,const std::string& content) {
+    const auto path=output_directory/filename;
+    std::ofstream output(path,std::ios::binary);
+    if (!output) {
+      std::cerr << "Could not open output file: " << path.string() << '\n';
+      return false;
+    }
+    output << content;
+    if (!output) {
+      std::cerr << "Failed writing output file: " << path.string() << '\n';
+      return false;
+    }
+    std::cout << "Generated: " << path.string() << '\n';
+    return true;
+  };
+  if (!write_file("native_blocks.cpp",compiled.source) ||
+      !write_file("native_blocks.hpp",compiled.header_source) ||
+      !write_file("native_game_data.cpp",compiled.game_data_source) ||
+      !write_file("native_game_data.hpp",compiled.game_data_header_source) ||
+      !write_file("native_game_entry.cpp",compiled.game_entry_source)) {
     return 4;
   }
-  std::ofstream header_output(header_path,std::ios::binary);
-  if (!header_output) {
-    std::cerr << "Could not open native header output: " << header_path.string() << '\n';
-    return 4;
-  }
-  header_output << compiled.header_source;
-  if (!header_output) {
-    std::cerr << "Failed writing native header output: " << header_path.string() << '\n';
-    return 4;
-  }
-  std::cout << "Native C++ source generated: " << source_path.string() << '\n'
-            << "Native block header generated: " << header_path.string() << '\n'
-            << "ROM SHA-256: " << loaded.cartridge.sha256 << '\n'
+  std::cout << "ROM SHA-256: " << loaded.cartridge.sha256 << '\n'
             << "Native blocks: " << compiled.native_block_count << '\n'
             << "Native instructions: " << compiled.native_instruction_count << '\n'
-            << "Dynamic exits requiring dispatch: " << compiled.dynamic_exit_count << '\n';
+            << "Dynamic exits requiring native dispatch: " << compiled.dynamic_exit_count << '\n'
+            << "Embedded ROM data bytes: " << loaded.cartridge.size() << '\n';
   return 0;
 }
 

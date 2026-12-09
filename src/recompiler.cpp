@@ -257,7 +257,7 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
 
 
 NativeCompileResult NativeRecompiler::generate_cpp(
-    const RomAnalysis& analysis,std::string_view name_space) {
+    const Cartridge& cartridge,const RomAnalysis& analysis,std::string_view name_space) {
   NativeCompileResult result;
   const auto valid_identifier=[](std::string_view value) {
     if (value.empty()) return false;
@@ -272,6 +272,14 @@ NativeCompileResult NativeRecompiler::generate_cpp(
   };
   if (!valid_identifier(name_space)) {
     result.error="The generated C++ namespace must be a valid identifier.";
+    return result;
+  }
+  if (cartridge.size()!=2048 && cartridge.size()!=4096) {
+    result.error="Native recompilation currently supports only raw 2 KiB and 4 KiB linear cartridges.";
+    return result;
+  }
+  if (analysis.entry_point!=cartridge.reset_vector) {
+    result.error="Analysis entry point does not match this cartridge reset vector.";
     return result;
   }
   if (analysis.reached_instruction_limit) {
@@ -347,6 +355,88 @@ NativeCompileResult NativeRecompiler::generate_cpp(
          << "std::size_t execute_native_block(atari2600::AtariMachine& machine);\n"
          << "} // namespace " << name_space << "\n";
   result.header_source=header.str();
+
+  std::ostringstream data_header;
+  data_header << "#pragma once\n"
+              << "#include <cstddef>\n"
+              << "#include <cstdint>\n"
+              << "namespace " << name_space << " {\n"
+              << "inline constexpr std::size_t kCartridgeSize=" << cartridge.size() << ";\n"
+              << "inline constexpr std::uint16_t kResetVector=0x" << hex4(cartridge.reset_vector) << ";\n"
+              << "inline constexpr char kCartridgeSha256[]=\"" << cartridge.sha256 << "\";\n"
+              << "extern const std::uint8_t kCartridgeBytes[kCartridgeSize];\n"
+              << "} // namespace " << name_space << "\n";
+  result.game_data_header_source=data_header.str();
+
+  std::ostringstream data_source;
+  data_source << "#include \\"native_game_data.hpp\\"\\n"
+              << "namespace " << name_space << " {\\n"
+              << "const std::uint8_t kCartridgeBytes[kCartridgeSize] = {\\n";
+  for (std::size_t i=0;i<cartridge.rom.size();++i) {
+    if ((i%16U)==0U) data_source << "  ";
+    data_source << "0x" << hex2(cartridge.rom[i]);
+    if (i+1U!=cartridge.rom.size()) data_source << ',';
+    if ((i%16U)==15U || i+1U==cartridge.rom.size()) data_source << '\\n';
+    else data_source << ' ';
+  }
+  data_source << "};\\n"
+              << "} // namespace " << name_space << "\\n";
+  result.game_data_source=data_source.str();
+
+  std::ostringstream game_entry;
+  game_entry << "#include \\"launcher/game_api.hpp\\"\\n"
+             << "#include \\"atari2600/machine.hpp\\"\\n"
+             << "#include \\"native_blocks.hpp\\"\\n"
+             << "#include \\"native_game_data.hpp\\"\\n"
+             << "#include <memory>\\n"
+             << "#include <string>\\n"
+             << "#include <utility>\\n"
+             << "#include <vector>\\n\\n"
+             << "namespace {\\n"
+             << "class GeneratedNativeGame final : public recomp::Game {\\n"
+             << "  atari2600::AtariMachine machine_;\\n"
+             << "  std::string error_;\\n"
+             << "public:\\n"
+             << "  GeneratedNativeGame() {\\n"
+             << "    std::vector<std::uint8_t> bytes("
+             << name_space << "::kCartridgeBytes,"
+             << name_space << "::kCartridgeBytes+" << name_space << "::kCartridgeSize);\\n"
+             << "    auto cartridge=atari2600::parse_cartridge(std::move(bytes),\\"generated-native-data\\");\\n"
+             << "    if (!cartridge) error_=cartridge.error;\\n"
+             << "    else if (!machine_.load(std::move(cartridge.cartridge))) error_=std::string(machine_.last_error());\\n"
+             << "  }\\n"
+             << "  void reset() override { if (machine_.loaded()) machine_.reset(); error_.clear(); }\\n"
+             << "  void run_frame(const recomp::InputState& input) override {\\n"
+             << "    if (!error_.empty() || !machine_.loaded()) return;\\n"
+             << "    for (unsigned player=0;player<2;++player) {\\n"
+             << "      const auto& joy=input.joysticks[player];\\n"
+             << "      machine_.set_joystick(player,{joy.up,joy.down,joy.left,joy.right,joy.fire});\\n"
+             << "      machine_.set_paddle_fire(player,input.paddle_fire[player]);\\n"
+             << "    }\\n"
+             << "    for (unsigned paddle=0;paddle<4;++paddle) machine_.set_paddle(paddle,input.paddles[paddle]);\\n"
+             << "    std::uint8_t switches=0xff;\\n"
+             << "    if (input.reset_pressed) switches=static_cast<std::uint8_t>(switches&~0x01U);\\n"
+             << "    if (input.select_pressed) switches=static_cast<std::uint8_t>(switches&~0x02U);\\n"
+             << "    if (input.color_pressed) switches=static_cast<std::uint8_t>(switches&~0x08U);\\n"
+             << "    machine_.set_console_switches(switches);\\n"
+             << "    const auto result=machine_.run_native_frame(&" << name_space << "::execute_native_block);\\n"
+             << "    if (!result.ok) error_=result.error;\\n"
+             << "  }\\n"
+             << "  recomp::VideoFrame video_frame() const override {\\n"
+             << "    return {static_cast<std::uint32_t>(atari2600::AtariMachine::ScreenWidth),"
+             << "static_cast<std::uint32_t>(atari2600::AtariMachine::NtscHeight),"
+             << "static_cast<std::uint32_t>(atari2600::AtariMachine::ScreenWidth*sizeof(std::uint32_t)),"
+             << "machine_.framebuffer()};\\n"
+             << "  }\\n"
+             << "  std::vector<float> take_audio_samples() override { return machine_.take_audio_samples(); }\\n"
+             << "  std::string_view last_error() const override { return error_; }\\n"
+             << "};\\n"
+             << "} // namespace\\n\\n"
+             << "std::unique_ptr<recomp::Game> recomp::create_game() {\\n"
+             << "  return std::make_unique<GeneratedNativeGame>();\\n"
+             << "}\\n";
+  result.game_entry_source=game_entry.str();
+
   result.native_block_count=block_count;
   result.native_instruction_count=instruction_count;
   result.dynamic_exit_count=analysis.dynamic_exit_count;

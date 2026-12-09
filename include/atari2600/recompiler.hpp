@@ -41,6 +41,9 @@ struct NativeCompileResult {
   bool success{false};
   std::string source;
   std::string header_source;
+  std::string game_data_source;
+  std::string game_data_header_source;
+  std::string game_entry_source;
   std::string error;
   std::size_t native_block_count{};
   std::size_t native_instruction_count{};
@@ -53,7 +56,7 @@ struct NativeCompileResult {
 class NativeRecompiler {
 public:
   [[nodiscard]] static NativeCompileResult generate_cpp(
-      const RomAnalysis& analysis,
+      const Cartridge& cartridge,const RomAnalysis& analysis,
       std::string_view name_space = "atari2600_generated");
 };
 

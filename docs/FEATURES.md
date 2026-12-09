@@ -30,7 +30,7 @@ The headless CLI exposes cartridge inspection, static reachable-code analysis an
 - **Still required:** a stable cycle-aware intermediate representation, on-demand native compilation for unresolved dynamic paths, source maps, full game launcher export and native-vs-reference differential tests.
 - Standalone native game projects with runtime sources, reports, tests, source maps and user-owned GitHub Actions.
 - A copied lightweight launcher source tree under `templates/launcher/`, with an SDL3 window, native game adapter API, keyboard and gamepad joystick/paddle input, reset/fullscreen shortcuts, and audio output.
-- The actual native block code generator and directory/ZIP exporter remain unimplemented; no placeholder export is presented as a successful recompile.
+- The first native block source generator now emits five source/header files, including an embedded cartridge-data array and a game-entry adapter that uses only native block dispatch. The full directory/ZIP project exporter and its launcher UI options remain in progress; no placeholder export is presented as a completed game project.
 
 ## Validation and testing
 

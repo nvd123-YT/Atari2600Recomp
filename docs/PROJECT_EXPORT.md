@@ -40,6 +40,7 @@ Every exported project must be self-contained and include a lightweight game lau
     generated/
       game_entry.cpp
       game_data.cpp
+      native_blocks.cpp
       block_*.cpp
     runtime/
       cpu/

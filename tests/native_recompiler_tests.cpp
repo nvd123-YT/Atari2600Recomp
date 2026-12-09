@@ -26,7 +26,7 @@ int main() {
   assert(cartridge);
 
   const auto analysis=atari2600::RomAnalyzer::analyze(cartridge.cartridge);
-  const auto native=atari2600::NativeRecompiler::generate_cpp(analysis);
+  const auto native=atari2600::NativeRecompiler::generate_cpp(cartridge.cartridge,analysis);
   assert(native.success);
   assert(native.native_block_count>=2);
   assert(native.native_instruction_count==analysis.instruction_count);
@@ -35,6 +35,10 @@ int main() {
   assert(native.source.find("#include \"atari2600/machine.hpp\"\n")!=std::string::npos);
   assert(native.source.find("\\n") == std::string::npos);
   assert(native.header_source.find("execute_native_block")!=std::string::npos);
+  assert(native.game_data_header_source.find("kCartridgeBytes")!=std::string::npos);
+  assert(native.game_data_source.find("0x4E")!=std::string::npos);
+  assert(native.game_entry_source.find("run_native_frame")!=std::string::npos);
+  assert(native.game_entry_source.find("run_frame(const recomp::InputState&")!=std::string::npos);
   assert(native.header_source.find("namespace atari2600_generated")!=std::string::npos);
   assert(!atari2600::NativeRecompiler::generate_cpp(analysis,"invalid namespace").success);
 
