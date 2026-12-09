@@ -17,7 +17,7 @@ The export action remains unavailable until actual native code generation and th
 
 ## Required export contents
 
-The exact set grows as runtime features land, but every finished project must be self-contained:
+Every exported project must be self-contained and include a lightweight game launcher:
 
 ```text
 <game>-recomp/
@@ -28,6 +28,14 @@ The exact set grows as runtime features land, but every finished project must be
   CMakeLists.txt
   CMakePresets.json
   .gitignore
+  launcher/
+    launcher_main.cpp
+    CMakeLists.txt
+  include/
+    launcher/
+      game_api.hpp
+    generated/
+    runtime/
   src/
     generated/
       game_entry.cpp
@@ -41,9 +49,6 @@ The exact set grows as runtime features land, but every finished project must be
       audio/
       input/
     platform/
-  include/
-    generated/
-    runtime/
   tests/
     generated_smoke_tests.cpp
     runtime_regressions/
@@ -57,6 +62,19 @@ The exact set grows as runtime features land, but every finished project must be
       build.yml
 ```
 
+### Exported launcher
+
+The launcher is a small native desktop entry point inspired by the convenience of a recompilation launcher, but intentionally much smaller in scope:
+
+- A standalone executable named `game-launcher` opens the generated game without the original Atari2600Recomp GUI/CLI.
+- A simple SDL3 window presents the game framebuffer with aspect-preserving scaling.
+- It provides reset, fullscreen, keyboard input, SDL gamepad input, four analog paddle channels, and audio playback where those capabilities are present in the generated runtime.
+- The generated runtime implements the small adapter in `include/launcher/game_api.hpp`; the factory is emitted in `src/generated/game_entry.cpp`.
+- CMake builds the launcher together with the generated game and required runtime sources. It fetches a pinned SDL3 version if no suitable package is installed.
+- The launcher source is copied into the exported project. It must not link back to the original tool's install directory or require the original application at runtime.
+
+This is a game launcher, not a second full development environment. Advanced recompilation, debugging, code analysis, and export authoring remain in the main application.
+
 The project must include all generated game-specific native code, every runtime source file and header it needs, required generated tables/assets, build scripts, attribution/license notices, and automated tests. It must not link to source files inside the user's Atari2600Recomp installation or assume the original app is present.
 
 ## Manifest
@@ -66,10 +84,10 @@ The project must include all generated game-specific native code, every runtime 
 - Manifest schema version and exporter version.
 - Game title and user-editable metadata.
 - Original input filename, byte count, and SHA-256.
-- Cartridge mapper, region/timing profile, and controller profile.
+- Cartridge mapper, region/timing profile, and controller profile (joystick, paddle, keypad, or combinations).
 - Recompiler options, target architectures, and optimization level.
 - Native code-generation status and fallback-path count.
-- Runtime version, source-map format version, and test report summary.
+- Runtime version, launcher API version, source-map format version, and test report summary.
 - Whether the export includes external artwork, documentation, or the original ROM file.
 
 The manifest is informational and must not contain authentication tokens, personal account information, or machine-specific absolute paths.
@@ -82,6 +100,7 @@ The manifest is informational and must not contain authentication tokens, person
 - Build artifacts must run without the original GUI/CLI and without a separately installed Atari emulator.
 - Dependencies must either be included with the generated project or fetched at pinned versions with license notices.
 - The export must record exact tool/runtime versions so the same source can be rebuilt later.
+- The generated launcher, generated game, and runtime must be built as one standalone application target.
 
 ## ROM and copyright handling
 
@@ -97,11 +116,12 @@ A completed export feature must pass all of these checks:
 2. Confirm all required files are present and no source path points back to the tool installation.
 3. Build the generated project on a clean Windows, macOS, and Linux runner for each selected target.
 4. Run its generated smoke test and a deterministic startup test.
-5. Confirm the output works with the source GUI and CLI removed from the machine.
-6. Confirm the manifest and source map match the actual compiler output.
-7. Confirm a second export with identical inputs/options is reproducible apart from documented timestamps or build metadata.
-8. Confirm the default export excludes the original ROM and user data.
-9. Confirm the generated project can be initialized as a Git repository and pushed using ordinary Git commands.
+5. Launch the exported game using only the generated launcher and verify keyboard, gamepad, paddle and audio pathways that the title supports.
+6. Confirm the output works with the source GUI and CLI removed from the machine.
+7. Confirm the manifest and source map match the actual compiler output.
+8. Confirm a second export with identical inputs/options is reproducible apart from documented timestamps or build metadata.
+9. Confirm the default export excludes the original ROM and user data.
+10. Confirm the generated project can be initialized as a Git repository and pushed using ordinary Git commands.
 
 ## Planned CLI counterpart
 
