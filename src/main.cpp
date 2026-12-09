@@ -7,12 +7,14 @@
 #include <imgui_impl_sdlrenderer3.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
 namespace {
 struct AppState {
   atari2600::AtariMachine machine;
+  SDL_Gamepad* gamepad{};
   std::string error;
   std::string runtime_error;
   bool loaded{false};
@@ -27,6 +29,27 @@ const SDL_DialogFileFilter kRomFilters[] = {
 
 void update_joystick(AppState& state) {
   state.machine.set_joystick(0,state.joystick);
+}
+
+void set_gamepad_button(AppState& state, SDL_GamepadButton button, bool pressed) {
+  switch (button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: state.joystick.up = pressed; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: state.joystick.down = pressed; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: state.joystick.left = pressed; break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: state.joystick.right = pressed; break;
+    case SDL_GAMEPAD_BUTTON_SOUTH: state.joystick.fire = pressed; break;
+    default: return;
+  }
+  update_joystick(state);
+}
+
+void queue_audio(SDL_AudioStream* stream, atari2600::AtariMachine& machine) {
+  auto samples = machine.take_audio_samples();
+  if (stream == nullptr || samples.empty()) return;
+  const auto bytes = static_cast<int>(samples.size() * sizeof(float));
+  if (!SDL_PutAudioStreamData(stream,samples.data(),bytes)) {
+    SDL_Log("Could not queue TIA audio: %s",SDL_GetError());
+  }
 }
 
 void SDLCALL on_file_selected(void* userdata, const char* const* files, int) {
@@ -61,14 +84,14 @@ int main() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) return 1;
 
   SDL_Window* window = SDL_CreateWindow(
-      "Atari 2600 Recomp", 1280, 820,
+      "Atari 2600 Recomp",1280,820,
       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (window == nullptr) {
     SDL_Quit();
     return 1;
   }
 
-  SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
+  SDL_Renderer* renderer = SDL_CreateRenderer(window,nullptr);
   if (renderer == nullptr) {
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -85,13 +108,23 @@ int main() {
     return 1;
   }
 
+  const SDL_AudioSpec audio_spec{SDL_AUDIO_F32,1,48000};
+  SDL_AudioStream* audio_stream = SDL_OpenAudioDeviceStream(
+      SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&audio_spec,nullptr,nullptr);
+  if (audio_stream != nullptr) {
+    SDL_ResumeAudioStreamDevice(audio_stream);
+  } else {
+    SDL_Log("TIA audio output unavailable: %s",SDL_GetError());
+  }
+
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::StyleColorsDark();
   ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-  if (!ImGui_ImplSDL3_InitForSDLRenderer(window, renderer) ||
+  if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
     ImGui::DestroyContext();
+    if (audio_stream != nullptr) SDL_DestroyAudioStream(audio_stream);
     SDL_DestroyTexture(game_texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
@@ -100,14 +133,24 @@ int main() {
   }
 
   AppState state;
+  int gamepad_count = 0;
+  SDL_JoystickID* gamepad_ids = SDL_GetGamepads(&gamepad_count);
+  if (gamepad_ids != nullptr && gamepad_count > 0) {
+    state.gamepad = SDL_OpenGamepad(gamepad_ids[0]);
+  }
+  SDL_free(gamepad_ids);
+
   bool running = true;
   bool request_frame_step = false;
+  Uint64 next_frame_deadline = SDL_GetTicksNS();
+  constexpr Uint64 frame_period_ns = 1000000000ULL / 60ULL;
 
   while (running) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       ImGui_ImplSDL3_ProcessEvent(&event);
       if (event.type == SDL_EVENT_QUIT) running = false;
+
       if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
         const bool pressed = event.type == SDL_EVENT_KEY_DOWN;
         switch (event.key.key) {
@@ -119,10 +162,34 @@ int main() {
           default: break;
         }
       }
+
+      if (event.type == SDL_EVENT_GAMEPAD_ADDED && state.gamepad == nullptr) {
+        state.gamepad = SDL_OpenGamepad(event.gdevice.which);
+      } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED && state.gamepad != nullptr &&
+                 SDL_GetGamepadID(state.gamepad) == event.gdevice.which) {
+        SDL_CloseGamepad(state.gamepad);
+        state.gamepad = nullptr;
+        state.joystick = {};
+        update_joystick(state);
+      } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                 event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        set_gamepad_button(state,event.gbutton.button,
+                           event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+      }
     }
 
-    if (state.loaded && (state.playing || request_frame_step)) {
+    const Uint64 now = SDL_GetTicksNS();
+    if (state.loaded && state.playing && now >= next_frame_deadline) {
       const auto run = state.machine.run_frame();
+      queue_audio(audio_stream,state.machine);
+      if (!run.ok) {
+        state.runtime_error = run.error;
+        state.playing = false;
+      }
+      next_frame_deadline = now + frame_period_ns;
+    } else if (state.loaded && request_frame_step) {
+      const auto run = state.machine.run_frame();
+      queue_audio(audio_stream,state.machine);
       if (!run.ok) {
         state.runtime_error = run.error;
         state.playing = false;
@@ -159,11 +226,13 @@ int main() {
     ImGui::BeginDisabled(!state.loaded);
     if (ImGui::Button(state.playing ? "Pause" : "Play",ImVec2(90,32))) {
       state.playing = !state.playing;
+      next_frame_deadline = SDL_GetTicksNS();
     }
     ImGui::SameLine();
     if (ImGui::Button("Reset",ImVec2(90,32))) {
       state.machine.reset();
       state.runtime_error.clear();
+      next_frame_deadline = SDL_GetTicksNS();
     }
     ImGui::SameLine();
     if (ImGui::Button("Step Frame",ImVec2(110,32))) {
@@ -200,12 +269,13 @@ int main() {
       ImGui::Text("CPU  PC=$%04X  A=$%02X  X=$%02X  Y=$%02X  SP=$%02X  P=$%02X  cycles=%llu",
                   cpu.pc,cpu.a,cpu.x,cpu.y,cpu.sp,cpu.status,
                   static_cast<unsigned long long>(cpu.cycles));
-      ImGui::TextDisabled("Keyboard: arrow keys move, Space/Z fire. Gamepad mapping is not wired yet.");
+      ImGui::TextDisabled("Keyboard: arrows + Space/Z. Gamepad: D-pad + South button.");
     } else {
       ImGui::TextWrapped("Open a legally obtained 2 KiB or 4 KiB linear cartridge. "
-                         "The shared CPU/system bus/TIA runtime will execute one frame at a time. "
-                         "This is an early test runtime: audio, several TIA edge cases, undocumented "
-                         "opcodes, and bank switching are not complete.");
+                         "The shared CPU/system bus/TIA runtime executes frame-by-frame. "
+                         "This is an early test runtime: audio is approximate, some TIA edge "
+                         "cases and undocumented opcodes are incomplete, and bank switching "
+                         "is not supported.");
       ImGui::Spacing();
       ImGui::TextUnformatted("Initial compatibility targets");
       ImGui::BulletText("Oink!");
@@ -222,13 +292,14 @@ int main() {
     SDL_RenderClear(renderer);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(),renderer);
     SDL_RenderPresent(renderer);
-
-    if (state.playing) SDL_Delay(1);
+    SDL_Delay(1);
   }
 
+  if (state.gamepad != nullptr) SDL_CloseGamepad(state.gamepad);
   ImGui_ImplSDLRenderer3_Shutdown();
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
+  if (audio_stream != nullptr) SDL_DestroyAudioStream(audio_stream);
   SDL_DestroyTexture(game_texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
