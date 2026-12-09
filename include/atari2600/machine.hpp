@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace atari2600 {
 
@@ -48,6 +49,7 @@ public:
   [[nodiscard]] const Cartridge& cartridge() const noexcept;
   [[nodiscard]] const CpuState& cpu_state() const noexcept;
   [[nodiscard]] std::span<const std::uint32_t> framebuffer() const noexcept;
+  [[nodiscard]] std::vector<float> take_audio_samples();
   [[nodiscard]] std::uint64_t frame_count() const noexcept;
   [[nodiscard]] std::uint64_t cpu_cycles() const noexcept;
   [[nodiscard]] std::string_view last_error() const noexcept;
