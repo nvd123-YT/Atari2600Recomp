@@ -1,0 +1,290 @@
+#include "atari2600/exporter.hpp"
+#include <cctype>
+#include <fstream>
+#include <sstream>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#ifndef ATARI2600_SOURCE_DIR
+#define ATARI2600_SOURCE_DIR "."
+#endif
+#ifndef ATARI2600_DATA_DIR
+#define ATARI2600_DATA_DIR "."
+#endif
+
+namespace atari2600 {
+namespace {
+std::string safe_name(std::string value) {
+  std::string result;
+  bool separator=false;
+  for (const unsigned char ch : value) {
+    if (std::isalnum(ch) || ch=='_' || ch=='-') {
+      result.push_back(static_cast<char>(ch));
+      separator=false;
+    } else if (!separator && !result.empty()) {
+      result.push_back('-');
+      separator=true;
+    }
+  }
+  while (!result.empty() && result.back()=='-') result.pop_back();
+  return result.empty() ? "Atari-Game" : result;
+}
+
+std::string json_escape(const std::string& value) {
+  std::string result;
+  for (const char ch : value) {
+    if (ch=='"' || ch=='\\') result.push_back('\\');
+    if (ch=='\n') result+="\\n";
+    else if (ch=='\r') result+="\\r";
+    else result.push_back(ch);
+  }
+  return result;
+}
+
+bool write_text(const std::filesystem::path& path,const std::string& content,
+                std::string& error) {
+  std::error_code ec;
+  std::filesystem::create_directories(path.parent_path(),ec);
+  if (ec) {
+    error="Could not create "+path.parent_path().string()+": "+ec.message();
+    return false;
+  }
+  std::ofstream output(path,std::ios::binary);
+  if (!output) {
+    error="Could not open "+path.string()+" for writing.";
+    return false;
+  }
+  output.write(content.data(),static_cast<std::streamsize>(content.size()));
+  if (!output) {
+    error="Failed while writing "+path.string()+".";
+    return false;
+  }
+  return true;
+}
+
+bool copy_required_file(const std::filesystem::path& root,
+                        const std::filesystem::path& relative_source,
+                        const std::filesystem::path& destination,
+                        const std::filesystem::path& project,
+                        std::string& error,
+                        std::vector<std::string>& generated) {
+  const auto source=root/relative_source;
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(source,ec) || ec) {
+    error="Required project template/runtime file is missing: "+source.string();
+    return false;
+  }
+  const auto target=project/destination;
+  std::filesystem::create_directories(target.parent_path(),ec);
+  if (ec) {
+    error="Could not create "+target.parent_path().string()+": "+ec.message();
+    return false;
+  }
+  std::filesystem::copy_file(source,target,std::filesystem::copy_options::overwrite_existing,ec);
+  if (ec) {
+    error="Could not copy "+source.string()+" to "+target.string()+": "+ec.message();
+    return false;
+  }
+  generated.push_back(std::filesystem::relative(target,project).generic_string());
+  return true;
+}
+
+std::filesystem::path find_resource_root() {
+  const std::filesystem::path installed{ATARI2600_DATA_DIR};
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(installed/"templates/launcher/CMakeLists.txt",ec))
+    return installed;
+  const std::filesystem::path source{ATARI2600_SOURCE_DIR};
+  ec.clear();
+  if (std::filesystem::is_regular_file(source/"templates/launcher/CMakeLists.txt",ec))
+    return source;
+  return {};
+}
+
+std::string make_manifest(const Cartridge& cartridge,const RomAnalysis& analysis,
+                          const std::string& project_name) {
+  std::ostringstream out;
+  out << "{\n"
+      << "  \"schema_version\": 1,\n"
+      << "  \"project_name\": \"" << json_escape(project_name) << "\",\n"
+      << "  \"tool\": \"Atari 2600 Recomp\",\n"
+      << "  \"exporter_version\": \"0.2.0\",\n"
+      << "  \"game\": {\n"
+      << "    \"input_filename\": \"" << json_escape(cartridge.source.filename().string()) << "\",\n"
+      << "    \"rom_size_bytes\": " << cartridge.size() << ",\n"
+      << "    \"sha256\": \"" << cartridge.sha256 << "\",\n"
+      << "    \"reset_vector\": \"" << std::hex << std::uppercase
+      << cartridge.reset_vector << std::dec << "\",\n"
+      << "    \"mapper\": \"2K/4K linear\",\n"
+      << "    \"region\": \"NTSC initial profile\",\n"
+      << "    \"controllers\": [\"joystick\", \"paddle\"]\n"
+      << "  },\n"
+      << "  \"native_recompilation\": {\n"
+      << "    \"status\": \"static-block-code-generated\",\n"
+      << "    \"native_instruction_count\": " << analysis.instruction_count << ",\n"
+      << "    \"native_basic_block_count\": " << analysis.basic_block_count << ",\n"
+      << "    \"dynamic_exit_count\": " << analysis.dynamic_exit_count << ",\n"
+      << "    \"unsupported_opcode_count\": " << analysis.unsupported_opcode_count << "\n"
+      << "  },\n"
+      << "  \"assets\": {\"raw_rom_included\": false, \"cartridge_data_embedded_as_cpp\": true}\n"
+      << "}\n";
+  return out.str();
+}
+
+std::string make_readme(const std::string& title,const Cartridge& cartridge) {
+  std::ostringstream out;
+  out << "# " << title << " (Native Recompilation)\n\n"
+      << "This repository contains generated native C++ blocks and a standalone SDL3 game launcher. "
+      << "It does not require Atari 2600 Recomp to be installed at runtime.\n\n"
+      << "## Build\n\n"
+      << "Requirements: CMake 3.24+, C++20 compiler and Git. SDL3 is fetched at a pinned version "
+      << "when a suitable system package is unavailable.\n\n"
+      << "    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release\n"
+      << "    cmake --build build --config Release --parallel\n"
+      << "    ctest --test-dir build -C Release --output-on-failure\n\n"
+      << "Run the generated game-launcher executable (or app bundle on macOS).\n\n"
+      << "## Default controls\n\n"
+      << "- Joystick 1: arrow keys + Space; joystick 2: WASD + F.\n"
+      << "- Paddles: J/L, I/K, keypad 4/6 and 8/2. Gamepad sticks map to the four paddles.\n"
+      << "- F2 resets; F11 toggles fullscreen.\n\n"
+      << "## Provenance\n\n"
+      << "- ROM SHA-256: " << cartridge.sha256 << "\n"
+      << "- The original ROM file is not included; read-only cartridge data is embedded as generated C++.\n\n"
+      << "## Distribution notice\n\n"
+      << "Generated native code and embedded cartridge data can be derived from copyrighted games. "
+      << "Only publish this repository when you hold the necessary distribution rights.\n";
+  return out.str();
+}
+
+std::string make_workflow() {
+  return R"YAML(name: Build generated native game
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+)YAML";
+}
+} // namespace
+
+ProjectExportResult ProjectExporter::export_project(
+    const Cartridge& cartridge,const RomAnalysis& analysis,
+    const std::filesystem::path& parent_directory,std::string project_name) {
+  ProjectExportResult result;
+  if (parent_directory.empty()) {
+    result.error="Choose a parent folder for the generated project.";
+    return result;
+  }
+  if (project_name.empty()) {
+    project_name=cartridge.source.stem().string();
+    if (project_name.empty()) project_name="Atari-Game";
+    project_name+="-Recomp";
+  }
+  project_name=safe_name(std::move(project_name));
+
+  const auto compiled=NativeRecompiler::generate_cpp(cartridge,analysis);
+  if (!compiled.success) {
+    result.error="Native recompilation refused: "+compiled.error;
+    return result;
+  }
+  const auto root=find_resource_root();
+  if (root.empty()) {
+    result.error="Launcher/runtime templates are unavailable. Reinstall the full Atari 2600 Recomp package.";
+    return result;
+  }
+
+  std::error_code ec;
+  std::filesystem::create_directories(parent_directory,ec);
+  if (ec) {
+    result.error="Could not create parent folder: "+ec.message();
+    return result;
+  }
+  const auto project=parent_directory/project_name;
+  if (std::filesystem::exists(project,ec)) {
+    result.error="The destination already exists and will not be overwritten: "+project.string();
+    return result;
+  }
+  std::filesystem::create_directories(project,ec);
+  if (ec) {
+    result.error="Could not create project folder: "+ec.message();
+    return result;
+  }
+  result.project_directory=project;
+
+  const auto write=[&](const char* relative,const std::string& content) {
+    const auto target=project/relative;
+    if (!write_text(target,content,result.error)) return false;
+    result.generated_files.push_back(relative);
+    return true;
+  };
+
+  const std::vector<std::pair<std::filesystem::path,std::filesystem::path>> runtime_files{
+    {"include/atari2600/cartridge.hpp","include/atari2600/cartridge.hpp"},
+    {"include/atari2600/hash.hpp","include/atari2600/hash.hpp"},
+    {"include/atari2600/cpu6507.hpp","include/atari2600/cpu6507.hpp"},
+    {"include/atari2600/machine.hpp","include/atari2600/machine.hpp"},
+    {"include/atari2600/native6507.hpp","include/atari2600/native6507.hpp"},
+    {"src/cartridge.cpp","src/runtime/cartridge.cpp"},
+    {"src/hash.cpp","src/runtime/hash.cpp"},
+    {"src/cpu6507.cpp","src/runtime/cpu6507.cpp"},
+    {"src/machine.cpp","src/runtime/machine.cpp"},
+    {"templates/launcher/launcher_main.cpp","launcher/launcher_main.cpp"},
+    {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},
+    {"templates/launcher/CMakeLists.txt","CMakeLists.txt"}
+  };
+  for (const auto& [source,destination] : runtime_files) {
+    if (!copy_required_file(root,source,destination,project,result.error,result.generated_files)) {
+      std::filesystem::remove_all(project,ec);
+      result.project_directory.clear();
+      return result;
+    }
+  }
+
+  if (!write("src/generated/native_blocks.cpp",compiled.source) ||
+      !write("include/generated/native_blocks.hpp",compiled.header_source) ||
+      !write("src/generated/native_game_data.cpp",compiled.game_data_source) ||
+      !write("include/generated/native_game_data.hpp",compiled.game_data_header_source) ||
+      !write("src/generated/game_entry.cpp",compiled.game_entry_source) ||
+      !write("recomp-manifest.json",make_manifest(cartridge,analysis,project_name)) ||
+      !write("README.md",make_readme(project_name,cartridge)) ||
+      !write("LICENSE.template",
+          "Choose a license only if you have rights to redistribute all generated code/data.\n") ||
+      !write("THIRD_PARTY_NOTICES.md",
+          "SDL3 is used by the standalone launcher under its zlib license. See https://github.com/libsdl-org/SDL.\n") ||
+      !write(".gitignore","build/\n.DS_Store\n*.user\n") ||
+      !write(".github/workflows/build.yml",make_workflow()) ||
+      !write("reports/analysis.json",analysis.to_json(cartridge)) ||
+      !write("reports/compatibility.md",
+          "Status: native code generated; real gameplay is not yet certified.\n"
+          "Static analysis only covers reachable, statically resolved code paths.\n"
+          "Unknown native program counters fail closed; no interpreter fallback is included.\n")) {
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
+  }
+  result.success=true;
+  return result;
+}
+} // namespace atari2600
