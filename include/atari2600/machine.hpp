@@ -53,6 +53,8 @@ public:
   [[nodiscard]] bool loaded() const noexcept;
   [[nodiscard]] const Cartridge& cartridge() const noexcept;
   [[nodiscard]] const CpuState& cpu_state() const noexcept;
+  [[nodiscard]] CpuState& native_cpu_state() noexcept;
+  [[nodiscard]] CpuBus& native_cpu_bus() noexcept;
   [[nodiscard]] std::span<const std::uint32_t> framebuffer() const noexcept;
   [[nodiscard]] std::vector<float> take_audio_samples();
   [[nodiscard]] std::uint64_t frame_count() const noexcept;
@@ -84,6 +86,7 @@ private:
                                   std::uint8_t cycle_offset) override;
   void write(std::uint16_t address, std::uint8_t value,
              std::uint8_t cycle_offset) override;
+  void after_instruction() override;
 };
 
 } // namespace atari2600
