@@ -60,6 +60,7 @@ add_library(atari2600_core
   src/cartridge.cpp
   src/hash.cpp
   src/cpu6507.cpp
+  src/machine.cpp
 )
 target_include_directories(atari2600_core PUBLIC include)
 target_compile_features(atari2600_core PUBLIC cxx_std_20)
@@ -101,4 +102,8 @@ if(ATARI2600_BUILD_TESTS)
   add_executable(atari2600-cpu-tests tests/cpu6507_tests.cpp)
   target_link_libraries(atari2600-cpu-tests PRIVATE atari2600_core)
   add_test(NAME cpu6507-tests COMMAND atari2600-cpu-tests)
+
+  add_executable(atari2600-machine-tests tests/machine_tests.cpp)
+  target_link_libraries(atari2600-machine-tests PRIVATE atari2600_core)
+  add_test(NAME machine-tests COMMAND atari2600-machine-tests)
 endif()
