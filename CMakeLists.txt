@@ -1,34 +1,89 @@
 cmake_minimum_required(VERSION 3.24)
-project(Atari2600Recomp VERSION 0.1.0 LANGUAGES CXX)
-option(ATARI2600_FETCH_SDL3 "Fetch SDL3 when no package is installed" ON)
+project(Atari2600Recomp VERSION 0.2.0 LANGUAGES CXX)
+
+option(ATARI2600_BUILD_GUI "Build the SDL3 + Dear ImGui desktop application" ON)
 option(ATARI2600_BUILD_TESTS "Build unit tests" ON)
+option(ATARI2600_FETCH_DEPS "Fetch pinned SDL3 and Dear ImGui sources when needed" ON)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-if(ATARI2600_FETCH_SDL3)
+
+include(FetchContent)
+
+if(ATARI2600_BUILD_GUI)
   find_package(SDL3 CONFIG QUIET)
   if(NOT SDL3_FOUND)
-    include(FetchContent)
+    if(NOT ATARI2600_FETCH_DEPS)
+      message(FATAL_ERROR "SDL3 was not found. Install SDL3 or enable ATARI2600_FETCH_DEPS.")
+    endif()
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
     set(SDL_TESTS OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.2.16 GIT_SHALLOW TRUE)
+    set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL3
+      GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+      GIT_TAG release-3.2.16
+      GIT_SHALLOW TRUE
+    )
     FetchContent_MakeAvailable(SDL3)
   endif()
-else()
-  find_package(SDL3 CONFIG REQUIRED)
+
+  FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.8.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  )
+  FetchContent_MakeAvailable(imgui)
+
+  add_library(atari2600_imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp
+  )
+  target_include_directories(atari2600_imgui PUBLIC
+    ${imgui_SOURCE_DIR}
+    ${imgui_SOURCE_DIR}/backends
+  )
+  target_link_libraries(atari2600_imgui PUBLIC SDL3::SDL3)
 endif()
+
 add_library(atari2600_core src/cartridge.cpp)
 target_include_directories(atari2600_core PUBLIC include)
 target_compile_features(atari2600_core PUBLIC cxx_std_20)
+
 if(MSVC)
   target_compile_options(atari2600_core PRIVATE /W4 /permissive-)
 else()
   target_compile_options(atari2600_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-add_executable(atari2600-recomp src/main.cpp)
-target_link_libraries(atari2600-recomp PRIVATE atari2600_core SDL3::SDL3)
+
+add_executable(atari2600-cli src/cli.cpp)
+target_link_libraries(atari2600-cli PRIVATE atari2600_core)
+
+if(ATARI2600_BUILD_GUI)
+  add_executable(atari2600-gui src/main.cpp)
+  target_link_libraries(atari2600-gui PRIVATE atari2600_core atari2600_imgui SDL3::SDL3)
+  set_target_properties(atari2600-gui PROPERTIES
+    MACOSX_BUNDLE TRUE
+    MACOSX_BUNDLE_GUI_IDENTIFIER "com.nvd123yt.atari2600recomp"
+    MACOSX_BUNDLE_BUNDLE_NAME "Atari 2600 Recomp"
+  )
+endif()
+
+include(GNUInstallDirs)
+install(TARGETS atari2600-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(ATARI2600_BUILD_GUI)
+  install(TARGETS atari2600-gui
+    BUNDLE DESTINATION .
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  )
+endif()
+
 if(ATARI2600_BUILD_TESTS)
   enable_testing()
   add_executable(atari2600-tests tests/cartridge_tests.cpp)
