@@ -1,12 +1,12 @@
 if(NOT DEFINED INSTALL_PREFIX OR NOT DEFINED WORK_DIR OR
-   NOT DEFINED ROM_GENERATOR_PATH_FILE OR NOT DEFINED BIN_DIR)
-  message(FATAL_ERROR "INSTALL_PREFIX, WORK_DIR, BIN_DIR and ROM_GENERATOR_PATH_FILE are required")
+   NOT DEFINED BUILD_DIR OR NOT DEFINED BIN_DIR)
+  message(FATAL_ERROR "INSTALL_PREFIX, WORK_DIR, BIN_DIR and BUILD_DIR are required")
 endif()
 
 get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 get_filename_component(_install_prefix "${INSTALL_PREFIX}" ABSOLUTE BASE_DIR "${_repo_root}")
 get_filename_component(_work_dir "${WORK_DIR}" ABSOLUTE BASE_DIR "${_repo_root}")
-get_filename_component(_generator_path_file "${ROM_GENERATOR_PATH_FILE}" ABSOLUTE BASE_DIR "${_repo_root}")
+get_filename_component(_build_dir "${BUILD_DIR}" ABSOLUTE BASE_DIR "${_repo_root}")
 
 if(WIN32)
   set(_exe_suffix ".exe")
@@ -18,15 +18,16 @@ set(_cli "${_install_prefix}/${BIN_DIR}/atari2600-cli${_exe_suffix}")
 if(NOT EXISTS "${_cli}")
   message(FATAL_ERROR "Installed CLI was not found at ${_cli}")
 endif()
-if(NOT EXISTS "${_generator_path_file}")
-  message(FATAL_ERROR "Native test ROM generator path file is missing: ${_generator_path_file}")
+# Single-configuration generators put the executable at the build root;
+# Visual Studio puts it under Release/. Search both without assuming a path
+# file generated during CMake configure.
+file(GLOB_RECURSE _rom_generators LIST_DIRECTORIES FALSE
+  "${_build_dir}/atari2600-native-fixture-rom"
+  "${_build_dir}/atari2600-native-fixture-rom.exe")
+if(NOT _rom_generators)
+  message(FATAL_ERROR "Native test ROM generator was not built under ${_build_dir}")
 endif()
-
-file(READ "${_generator_path_file}" _rom_generator)
-string(STRIP "${_rom_generator}" _rom_generator)
-if(NOT EXISTS "${_rom_generator}")
-  message(FATAL_ERROR "Native test ROM generator was not built: ${_rom_generator}")
-endif()
+list(GET _rom_generators 0 _rom_generator)
 
 file(REMOVE_RECURSE "${_work_dir}")
 file(MAKE_DIRECTORY "${_work_dir}/exports")

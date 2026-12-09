@@ -188,12 +188,6 @@ if(ATARI2600_BUILD_TESTS)
   # Build a known original test cartridge, run the real CLI recompiler, then
   # compile and execute every file emitted for a standalone generated game.
   add_executable(atari2600-native-fixture-rom tests/native_fixture_rom.cpp)
-  # The Visual Studio generator evaluates TARGET_FILE once per configuration.
-  # Keep the helper path in the matching configuration subdirectory on every OS.
-  file(GENERATE
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/native_fixture_rom_generator.txt"
-    CONTENT "$<TARGET_FILE:atari2600-native-fixture-rom>\n"
-  )
   set(NATIVE_PROJECT_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/native-project-test")
   set(NATIVE_PROJECT_GENERATED_DIR "${NATIVE_PROJECT_TEST_DIR}/src/generated")
   set(NATIVE_PROJECT_SOURCE_FILES
