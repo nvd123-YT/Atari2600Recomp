@@ -1,5 +1,7 @@
 #include "atari2600/cartridge.hpp"
 #include "atari2600/machine.hpp"
+#include "atari2600/recompiler.hpp"
+#include "atari2600/exporter.hpp"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <iterator>
 #include <fstream>
+#include <mutex>
 #include <string>
 
 namespace {
@@ -73,6 +76,10 @@ struct AppState {
   int capture_button_action{-1};
   bool loaded{false};
   bool playing{false};
+  std::mutex export_mutex;
+  bool export_folder_ready{false};
+  std::filesystem::path export_parent_folder;
+  std::string export_status;
 };
 
 const SDL_DialogFileFilter kRomFilters[] = {
@@ -271,6 +278,19 @@ void SDLCALL on_file_selected(void* userdata,const char* const* files,int) {
   state.playing=false;
 }
 
+
+void SDLCALL on_export_folder_selected(void* userdata,const char* const* folders,int) {
+  auto& state=*static_cast<AppState*>(userdata);
+  std::lock_guard lock(state.export_mutex);
+  if (folders==nullptr) {
+    state.export_status=std::string("Folder selection failed: ")+SDL_GetError();
+    return;
+  }
+  if (folders[0]==nullptr) return;
+  state.export_parent_folder=std::filesystem::path(folders[0]);
+  state.export_folder_ready=true;
+}
+
 void draw_controls(AppState& state) {
   if (!ImGui::CollapsingHeader("Controls & remapping",ImGuiTreeNodeFlags_DefaultOpen)) return;
   ImGui::TextWrapped("Joystick games use digital directions/fire. Paddle games use analog axes or the keyboard paddle controls. Controller and keyboard bindings are saved locally.");
@@ -389,6 +409,24 @@ int main() {
   constexpr Uint64 frame_period_ns=1000000000ULL/60ULL;
 
   while (running) {
+    std::filesystem::path pending_export_parent;
+    {
+      std::lock_guard lock(state.export_mutex);
+      if (state.export_folder_ready) {
+        pending_export_parent=state.export_parent_folder;
+        state.export_folder_ready=false;
+      }
+    }
+    if (!pending_export_parent.empty() && state.loaded) {
+      const auto& cartridge=state.machine.cartridge();
+      const auto analysis=atari2600::RomAnalyzer::analyze(cartridge);
+      const auto result=atari2600::ProjectExporter::export_project(
+          cartridge,analysis,pending_export_parent);
+      state.export_status=result.success
+          ? "Native game project exported to: "+result.project_directory.string()
+          : "Native project export failed: "+result.error;
+    }
+
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       ImGui_ImplSDL3_ProcessEvent(&event);
@@ -471,7 +509,7 @@ int main() {
 
     ImGui::TextUnformatted("ATARI 2600 RECOMP");
     ImGui::SameLine();
-    ImGui::TextDisabled("Interpreter-based game testing runtime");
+    ImGui::TextDisabled("Native recompilation workbench");
     ImGui::Separator();
 
     if (ImGui::Button("Open ROM...",ImVec2(130,32))) {
@@ -496,6 +534,16 @@ int main() {
     }
     ImGui::EndDisabled();
 
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!state.loaded);
+    if (ImGui::Button("Export Native Project",ImVec2(190,32))) {
+      SDL_ShowOpenFolderDialog(on_export_folder_selected,&state,window,nullptr,false);
+    }
+    ImGui::EndDisabled();
+
+    if (!state.export_status.empty()) {
+      ImGui::TextWrapped("%s",state.export_status.c_str());
+    }
     if (!state.error.empty()) ImGui::TextColored(ImVec4(1,0.35F,0.30F,1),"%s",state.error.c_str());
     if (!state.runtime_error.empty()) ImGui::TextColored(ImVec4(1,0.55F,0.25F,1),"%s",state.runtime_error.c_str());
 
@@ -521,9 +569,10 @@ int main() {
       ImGui::Text("CPU  PC=$%04X  A=$%02X  X=$%02X  Y=$%02X  SP=$%02X  P=$%02X  cycles=%llu",
           cpu.pc,cpu.a,cpu.x,cpu.y,cpu.sp,cpu.status,
           static_cast<unsigned long long>(cpu.cycles));
-      ImGui::TextDisabled("Joystick: digital directions/fire. Paddle: four analog axes or keyboard adjustment.");
+      ImGui::TextDisabled("Developer reference preview only. Exported games execute generated native C++ blocks, not this interpreter harness.");
+
     } else {
-      ImGui::TextWrapped("Open a legally obtained 2 KiB or 4 KiB linear cartridge. Joystick games use the digital port inputs; paddle games use the TIA capacitor-charge inputs. Audio and video are still approximate, undocumented opcodes and bank switching are incomplete.");
+      ImGui::TextWrapped("Open a legally obtained 2 KiB or 4 KiB linear cartridge to inspect it, analyze its code and export a standalone native project. The preview panel is a development-only reference harness; it is not the exported game's execution path.");
       ImGui::Spacing();
       ImGui::TextUnformatted("Initial compatibility targets");
       ImGui::BulletText("Oink!");

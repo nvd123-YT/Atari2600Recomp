@@ -135,4 +135,4 @@ atari2600-cli export-project build/My-Game --format zip --output My-Game-Recomp.
 atari2600-cli report build/My-Game --format json
 ```
 
-These commands describe the intended interface; they are not available in the current build.
+The `export-project` command and GUI Export Native Project action create the native project folder today. ZIP output remains a later addition.

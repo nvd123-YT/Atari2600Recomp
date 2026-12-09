@@ -30,7 +30,8 @@
 - Undocumented opcodes are reported as unsupported; no bank-switched cartridge mappers.
 - No external 6502 functional suite or Stella differential test has been run against this implementation.
 - No keypad or real paddle-dial hardware interface has been validated. Paddle input currently accepts gamepad axes and keyboard adjustments.
-- On-demand native compilation for unresolved/dynamic blocks, complete GUI folder/ZIP exporter, full launcher configuration/options, advanced debugger, save states, rewind and release packaging are not implemented.
+- Native source folder exporter is implemented in the shared core and wired to GUI and CLI. It assembles generated native sources/data, runtime source/header closure, SDL3 launcher, build workflow, manifest, analysis and compatibility reports. Existing destinations are protected from overwrite.
+- ZIP packaging, on-demand native compilation for unresolved/dynamic blocks, full launcher configuration/options, advanced debugger, save states, rewind and release packaging are not implemented.
 - The new synthetic native-project check does not certify commercial-game compatibility.
 - The generated adapter embeds cartridge read-data as a C++ array (not a separate .a26 file); this remains potentially copyrighted material.
 - The first code generator only covers statically discovered documented opcodes; generated Oink! code has not yet passed a host compiler or gameplay test.

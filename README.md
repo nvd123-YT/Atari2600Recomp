@@ -29,6 +29,7 @@ The GUI and CLI share a single C++ core. The GUI uses SDL3 and Dear ImGui. The C
     atari2600-cli analyze game.a26 --json analysis.json
     atari2600-cli disassemble game.a26
     atari2600-cli recompile game.a26 --output-dir generated-src
+atari2600-cli export-project game.a26 --output-dir ./exports
     atari2600-cli run game.a26 --frames 600 --screenshot frame.ppm
 
 The initial `recompile` command generates a native C++ block dispatcher, a matching header, a C++ data array for cartridge reads, and a game-entry adapter that runs only native blocks. This is a compiler front-end milestone; it does not yet create the full standalone runtime/launcher project or guarantee that dynamic control-flow targets can all be resolved. The generated data array is derived from the supplied cartridge, so distribution rights still apply.

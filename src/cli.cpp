@@ -1,6 +1,7 @@
 #include "atari2600/cartridge.hpp"
 #include "atari2600/machine.hpp"
 #include "atari2600/recompiler.hpp"
+#include "atari2600/exporter.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -22,7 +23,8 @@ void print_help() {
       << "  atari2600-cli hash <rom>\n"
       << "  atari2600-cli analyze <rom> [--json report.json]\n"
       << "  atari2600-cli disassemble <rom>\n"
-      << "  atari2600-cli recompile <rom> --output native_blocks.cpp\n"
+      << "  atari2600-cli recompile <rom> --output-dir <generated-src>\n"
+      << "  atari2600-cli export-project <rom> --output-dir <parent-folder>\n"
       << "  atari2600-cli run <rom> [--frames N] [--screenshot image.ppm] [--max-cycles N]\n\n"
       << "Supported cartridges: raw 2 KiB and 4 KiB linear images (.a26, .bin, .rom).\n"
       << "analyze/disassemble statically inspect reachable 6507 code; run is a bring-up harness.\n";
@@ -141,6 +143,32 @@ int recompile_rom(int argc,char** argv) {
   return 0;
 }
 
+
+int export_project(int argc,char** argv) {
+  if (argc!=5 || std::string_view(argv[3])!="--output-dir") {
+    std::cerr << "Usage: atari2600-cli export-project <rom> --output-dir <parent-folder>\n";
+    return 2;
+  }
+  const auto loaded=atari2600::load_cartridge(argv[2]);
+  if (!loaded) {
+    std::cerr << "Invalid cartridge: " << loaded.error << '\n';
+    return 1;
+  }
+  const auto analysis=atari2600::RomAnalyzer::analyze(loaded.cartridge);
+  const auto result=atari2600::ProjectExporter::export_project(
+      loaded.cartridge,analysis,std::filesystem::path(argv[4]));
+  if (!result.success) {
+    std::cerr << "Native project export failed: " << result.error << '\n';
+    return 3;
+  }
+  std::cout << "Native game project generated: " << result.project_directory.string() << '\n'
+            << "Files written: " << result.generated_files.size() << '\n'
+            << "ROM SHA-256: " << loaded.cartridge.sha256 << '\n'
+            << "The original ROM file was not copied. Cartridge data is embedded as generated C++.\n"
+            << "Create an empty GitHub repository and push this folder yourself.\n";
+  return 0;
+}
+
 int run_game(int argc, char** argv) {
   if (argc < 3) {
     print_help();
@@ -226,6 +254,7 @@ int main(int argc, char** argv) {
   if (command == "analyze") return analyze_rom(argc,argv,false);
   if (command == "disassemble") return analyze_rom(argc,argv,true);
   if (command == "recompile") return recompile_rom(argc,argv);
+  if (command == "export-project") return export_project(argc,argv);
 
   if ((command != "info" && command != "validate" && command != "hash") || argc != 3) {
     print_help();
