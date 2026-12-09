@@ -29,7 +29,7 @@ int main() {
   assert(std::filesystem::is_regular_file(result.project_directory/"CMakeLists.txt"));
   assert(std::filesystem::is_regular_file(result.project_directory/"launcher/launcher_main.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"include/generated/native_blocks.hpp"));
-  assert(std::filesystem::is_regular_file(result.project_directory/"src/generated/native_game_entry.cpp"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"src/generated/game_entry.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/machine.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"include/atari2600/cpu_state.hpp"));
   assert(!std::filesystem::exists(result.project_directory/"include/atari2600/cpu6507.hpp"));
