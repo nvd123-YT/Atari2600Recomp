@@ -48,6 +48,24 @@ jobs:
       - name: Install
         run: cmake --install build --prefix staging
 
+      - name: Verify the installed CLI can export without the source checkout
+        run: >
+          cmake
+          -DINSTALL_PREFIX=staging
+          -DBIN_DIR=bin
+          -DWORK_DIR=installed-export-smoke
+          -DROM_GENERATOR_PATH_FILE=build/native_fixture_rom_generator.txt
+          -P tests/verify_installed_export.cmake
+
+      - name: Verify exporter resources are embedded in the macOS app bundle
+        if: runner.os == 'macOS'
+        run: |
+          APP_BUNDLE="$(find staging -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$APP_BUNDLE"
+          test -f "$APP_BUNDLE/Contents/Resources/atari2600recomp/templates/launcher/CMakeLists.txt"
+          test -f "$APP_BUNDLE/Contents/Resources/atari2600recomp/include/atari2600/machine.hpp"
+          test -f "$APP_BUNDLE/Contents/Resources/atari2600recomp/src/machine.cpp"
+
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:

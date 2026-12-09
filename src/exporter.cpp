@@ -1,6 +1,16 @@
 #include "atari2600/exporter.hpp"
 #include <cctype>
 #include <fstream>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#elif defined(__linux__)
+#include <unistd.h>
+#endif
 #include <map>
 #include <sstream>
 #include <system_error>
@@ -91,15 +101,56 @@ bool copy_required_file(const std::filesystem::path& root,
   return true;
 }
 
-std::filesystem::path find_resource_root() {
-  const std::filesystem::path installed{ATARI2600_DATA_DIR};
+std::filesystem::path executable_path() {
+#if defined(_WIN32)
+  std::wstring buffer(32768,L'\0');
+  const DWORD length=GetModuleFileNameW(nullptr,buffer.data(),
+                                        static_cast<DWORD>(buffer.size()));
+  if (length==0 || length>=buffer.size()) return {};
+  buffer.resize(length);
+  return std::filesystem::path(buffer);
+#elif defined(__APPLE__)
+  uint32_t size=0;
+  (void)_NSGetExecutablePath(nullptr,&size);
+  if (size==0) return {};
+  std::vector<char> buffer(static_cast<std::size_t>(size)+1,'\0');
+  if (_NSGetExecutablePath(buffer.data(),&size)!=0) return {};
   std::error_code ec;
-  if (std::filesystem::is_regular_file(installed/"templates/launcher/CMakeLists.txt",ec))
-    return installed;
-  const std::filesystem::path source{ATARI2600_SOURCE_DIR};
-  ec.clear();
-  if (std::filesystem::is_regular_file(source/"templates/launcher/CMakeLists.txt",ec))
-    return source;
+  const auto resolved=std::filesystem::weakly_canonical(buffer.data(),ec);
+  return ec ? std::filesystem::path(buffer.data()) : resolved;
+#elif defined(__linux__)
+  std::vector<char> buffer(4096,'\0');
+  const auto length=::readlink("/proc/self/exe",buffer.data(),buffer.size()-1);
+  if (length<=0) return {};
+  buffer[static_cast<std::size_t>(length)]='\0';
+  return std::filesystem::path(buffer.data());
+#else
+  return {};
+#endif
+}
+
+std::filesystem::path find_resource_root() {
+  std::vector<std::filesystem::path> candidates;
+  const auto executable=executable_path();
+  if (!executable.empty()) {
+    const auto directory=executable.parent_path();
+    // macOS application bundle: Contents/MacOS/../Resources/atari2600recomp
+    candidates.push_back(directory/"../Resources/atari2600recomp");
+    // Relocatable install tree: <prefix>/bin/../share/atari2600recomp
+    candidates.push_back(directory/"../share/atari2600recomp");
+    candidates.push_back(directory/"share/atari2600recomp");
+  }
+  // Build-tree fallbacks are useful for developers, but never required by an install.
+  candidates.emplace_back(ATARI2600_DATA_DIR);
+  candidates.emplace_back(ATARI2600_SOURCE_DIR);
+
+  for (const auto& candidate : candidates) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(
+            candidate/"templates/launcher/CMakeLists.txt",ec) && !ec) {
+      return candidate;
+    }
+  }
   return {};
 }
 

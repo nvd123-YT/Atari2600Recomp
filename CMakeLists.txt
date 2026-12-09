@@ -92,10 +92,37 @@ if(ATARI2600_BUILD_GUI)
     MACOSX_BUNDLE_GUI_IDENTIFIER "com.nvd123yt.atari2600recomp"
     MACOSX_BUNDLE_BUNDLE_NAME "Atari 2600 Recomp"
   )
+  if(APPLE)
+    # Keep the exporter payload inside the .app so the installed GUI is portable.
+    add_custom_command(TARGET atari2600-gui POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/templates"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/templates"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/atari2600"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/include/atari2600"
+      COMMAND ${CMAKE_COMMAND} -E make_directory
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/cartridge.cpp"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src/cartridge.cpp"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/hash.cpp"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src/hash.cpp"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/machine.cpp"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src/machine.cpp"
+      VERBATIM
+    )
+  endif()
 endif()
 
 install(TARGETS atari2600-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+# The GUI .app has its own adjacent resource tree; these install rules also
+# provide the same payload beside the CLI for portable staged installations.
 install(DIRECTORY templates/launcher
   DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/templates
 )
@@ -109,6 +136,8 @@ install(FILES
   src/machine.cpp
   DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/src
 )
+
+
 
 if(ATARI2600_BUILD_GUI)
   install(TARGETS atari2600-gui
@@ -159,6 +188,10 @@ if(ATARI2600_BUILD_TESTS)
   # Build a known original test cartridge, run the real CLI recompiler, then
   # compile and execute every file emitted for a standalone generated game.
   add_executable(atari2600-native-fixture-rom tests/native_fixture_rom.cpp)
+  file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_fixture_rom_generator.txt"
+    CONTENT "$<TARGET_FILE:atari2600-native-fixture-rom>\n"
+  )
   set(NATIVE_PROJECT_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/native-project-test")
   set(NATIVE_PROJECT_GENERATED_DIR "${NATIVE_PROJECT_TEST_DIR}/src/generated")
   set(NATIVE_PROJECT_SOURCE_FILES

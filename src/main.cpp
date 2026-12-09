@@ -292,8 +292,8 @@ void SDLCALL on_export_folder_selected(void* userdata,const char* const* folders
 }
 
 void draw_controls(AppState& state) {
-  if (!ImGui::CollapsingHeader("Controls & remapping",ImGuiTreeNodeFlags_DefaultOpen)) return;
-  ImGui::TextWrapped("Joystick games use digital directions/fire. Paddle games use analog axes or the keyboard paddle controls. Controller and keyboard bindings are saved locally.");
+  if (!ImGui::CollapsingHeader("Controls & remapping")) return;
+  ImGui::TextWrapped("Configure joystick buttons and four independent paddle channels. Changes are saved automatically.");
   if (ImGui::Button("Restore defaults")) {
     set_defaults(state);
     state.key_down.fill(false);
@@ -301,51 +301,78 @@ void draw_controls(AppState& state) {
     state.paddle_values.fill(128);
     save_controls(state);
   }
-  ImGui::Separator();
-  ImGui::TextUnformatted("Keyboard bindings");
-  for (std::size_t i=0;i<state.keys.size();++i) {
-    ImGui::PushID(static_cast<int>(i));
-    ImGui::TextUnformatted(kActionNames[i]);
-    ImGui::SameLine(220);
-    const auto* key_name=SDL_GetKeyName(state.keys[i]);
-    const std::string label=state.capture_key_action==static_cast<int>(i)
-        ? "Press any key..." : (key_name[0] ? key_name : "Unknown");
-    if (ImGui::Button(label.c_str(),ImVec2(170,0))) {
-      state.capture_key_action=static_cast<int>(i);
-      state.capture_button_action=-1;
+  if (ImGui::BeginTabBar("InputMappingTabs")) {
+    if (ImGui::BeginTabItem("Keyboard")) {
+      if (ImGui::BeginTable("KeyboardBindings",2,
+          ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_RowBg|
+          ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Action",ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Key",ImGuiTableColumnFlags_WidthFixed,132.0F);
+        ImGui::TableHeadersRow();
+        for (std::size_t i=0;i<state.keys.size();++i) {
+          ImGui::PushID(static_cast<int>(i));
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::TextUnformatted(kActionNames[i]);
+          ImGui::TableSetColumnIndex(1);
+          const auto* key_name=SDL_GetKeyName(state.keys[i]);
+          const std::string label=state.capture_key_action==static_cast<int>(i)
+              ? "Press a key..." : (key_name[0] ? key_name : "Unknown");
+          if (ImGui::Button(label.c_str(),ImVec2(-1,0))) {
+            state.capture_key_action=static_cast<int>(i);
+            state.capture_button_action=-1;
+          }
+          ImGui::PopID();
+        }
+        ImGui::EndTable();
+      }
+      ImGui::EndTabItem();
     }
-    ImGui::PopID();
-  }
-  ImGui::Separator();
-  ImGui::TextUnformatted("Gamepad buttons");
-  for (std::size_t i=0;i<state.buttons.size();++i) {
-    ImGui::PushID(static_cast<int>(100+i));
-    ImGui::TextUnformatted(kActionNames[i]);
-    ImGui::SameLine(220);
-    const std::string label=state.capture_button_action==static_cast<int>(i)
-        ? "Press a controller button..." : gamepad_button_name(state.buttons[i]);
-    if (ImGui::Button(label.c_str(),ImVec2(220,0))) {
-      state.capture_button_action=static_cast<int>(i);
-      state.capture_key_action=-1;
+    if (ImGui::BeginTabItem("Controller")) {
+      if (ImGui::BeginTable("GamepadBindings",2,
+          ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_RowBg|
+          ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Action",ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Button",ImGuiTableColumnFlags_WidthFixed,132.0F);
+        ImGui::TableHeadersRow();
+        for (std::size_t i=0;i<state.buttons.size();++i) {
+          ImGui::PushID(static_cast<int>(100+i));
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::TextUnformatted(kActionNames[i]);
+          ImGui::TableSetColumnIndex(1);
+          const std::string label=state.capture_button_action==static_cast<int>(i)
+              ? "Press a button..." : gamepad_button_name(state.buttons[i]);
+          if (ImGui::Button(label.c_str(),ImVec2(-1,0))) {
+            state.capture_button_action=static_cast<int>(i);
+            state.capture_key_action=-1;
+          }
+          ImGui::PopID();
+        }
+        ImGui::EndTable();
+      }
+      ImGui::TextDisabled("Joystick directions may also use the left and right sticks.");
+      ImGui::EndTabItem();
     }
-    ImGui::PopID();
-  }
-  ImGui::Separator();
-  ImGui::TextUnformatted("Analog paddle axes");
-  const char* axes[]={"Left Stick X","Left Stick Y","Right Stick X","Right Stick Y",
-                      "Left Trigger","Right Trigger"};
-  for (std::size_t i=0;i<state.paddle_axes.size();++i) {
-    ImGui::PushID(static_cast<int>(200+i));
-    ImGui::Text("Paddle %zu",i+1);
-    ImGui::SameLine(220);
-    int selected=static_cast<int>(state.paddle_axes[i]);
-    if (ImGui::Combo("##axis",&selected,axes,SDL_GAMEPAD_AXIS_COUNT)) {
-      state.paddle_axes[i]=static_cast<SDL_GamepadAxis>(selected);
-      save_controls(state);
+    if (ImGui::BeginTabItem("Paddles")) {
+      const char* axes[]={"Left Stick X","Left Stick Y","Right Stick X","Right Stick Y",
+                          "Left Trigger","Right Trigger"};
+      for (std::size_t i=0;i<state.paddle_axes.size();++i) {
+        ImGui::PushID(static_cast<int>(200+i));
+        ImGui::Text("Paddle %zu",i+1);
+        ImGui::SameLine();
+        int selected=static_cast<int>(state.paddle_axes[i]);
+        if (ImGui::Combo("##axis",&selected,axes,SDL_GAMEPAD_AXIS_COUNT)) {
+          state.paddle_axes[i]=static_cast<SDL_GamepadAxis>(selected);
+          save_controls(state);
+        }
+        ImGui::PopID();
+      }
+      ImGui::TextDisabled("Keyboard defaults: J/L, I/K, keypad 4/6 and 8/2.");
+      ImGui::EndTabItem();
     }
-    ImGui::PopID();
+    ImGui::EndTabBar();
   }
-  ImGui::TextDisabled("Defaults: arrows + Space for joystick 1; WASD + F for joystick 2; J/L, I/K and keypad controls for paddles. Left/right stick axes map to the four paddles.");
 }
 
 } // namespace
@@ -354,7 +381,7 @@ int main() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) return 1;
 
   SDL_Window* window=SDL_CreateWindow(
-      "Atari 2600 Recomp",1280,820,
+      "Atari 2600 Recomp",1440,900,
       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (window==nullptr) { SDL_Quit(); return 1; }
 
@@ -384,6 +411,18 @@ int main() {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::StyleColorsDark();
+  const float ui_scale=std::clamp(SDL_GetWindowDisplayScale(window),1.0F,1.5F);
+  ImGuiStyle& style=ImGui::GetStyle();
+  style.ScaleAllSizes(ui_scale);
+  style.WindowPadding=ImVec2(18.0F*ui_scale,14.0F*ui_scale);
+  style.FramePadding=ImVec2(12.0F*ui_scale,8.0F*ui_scale);
+  style.ItemSpacing=ImVec2(10.0F*ui_scale,9.0F*ui_scale);
+  style.WindowRounding=10.0F*ui_scale;
+  style.ChildRounding=8.0F*ui_scale;
+  style.FrameRounding=6.0F*ui_scale;
+  style.PopupRounding=6.0F*ui_scale;
+  style.ScrollbarRounding=8.0F*ui_scale;
+  ImGui::GetIO().FontGlobalScale=ui_scale;
   ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
@@ -513,78 +552,121 @@ int main() {
 
     ImGui::TextUnformatted("ATARI 2600 RECOMP");
     ImGui::SameLine();
-    ImGui::TextDisabled("Native recompilation workbench · peripheral reference tools");
+    ImGui::TextDisabled("Native recompilation workbench");
     ImGui::Separator();
 
-    if (ImGui::Button("Open ROM...",ImVec2(130,32))) {
+    if (ImGui::Button("Open ROM...",ImVec2(150,36))) {
       SDL_ShowOpenFileDialog(on_file_selected,&state,window,kRomFilters,2,nullptr,false);
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.loaded);
-    if (ImGui::Button(state.playing ? "Pause Reference" : "Run Reference",ImVec2(150,32))) {
+    if (ImGui::Button(state.playing ? "Pause Preview" : "Run Preview",ImVec2(150,36))) {
       state.playing=!state.playing;
       next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reset",ImVec2(90,32))) {
+    if (ImGui::Button("Reset",ImVec2(100,36))) {
       state.machine.reset();
       state.runtime_error.clear();
       next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Step Reference Frame",ImVec2(180,32))) {
+    if (ImGui::Button("Step Frame",ImVec2(120,36))) {
       request_frame_step=true;
       state.playing=false;
     }
-    ImGui::EndDisabled();
-
     ImGui::SameLine();
-    ImGui::BeginDisabled(!state.loaded);
-    if (ImGui::Button("Export Native Project",ImVec2(190,32))) {
+    if (ImGui::Button("Export Native Project",ImVec2(210,36))) {
       SDL_ShowOpenFolderDialog(on_export_folder_selected,&state,window,nullptr,false);
     }
     ImGui::EndDisabled();
 
-    if (!export_status_to_show.empty()) {
-      ImGui::TextWrapped("%s",export_status_to_show.c_str());
-    }
-    if (!state.error.empty()) ImGui::TextColored(ImVec4(1,0.35F,0.30F,1),"%s",state.error.c_str());
-    if (!state.runtime_error.empty()) ImGui::TextColored(ImVec4(1,0.55F,0.25F,1),"%s",state.runtime_error.c_str());
-
-    draw_controls(state);
     ImGui::Separator();
-    ImGui::BeginChild("RuntimeLayout",ImVec2(0,0),false);
-    ImGui::BeginChild("GameViewport",ImVec2(0,0),true);
+    const ImVec2 workspace=ImGui::GetContentRegionAvail();
+    const float sidebar_width=std::clamp(workspace.x*0.29F,280.0F,390.0F);
+    ImGui::BeginChild("CartridgeSidebar",ImVec2(sidebar_width,0),true);
+    ImGui::TextDisabled("CARTRIDGE");
     if (state.loaded) {
-      const auto available=ImGui::GetContentRegionAvail();
-      const float aspect=static_cast<float>(atari2600::AtariMachine::ScreenWidth)/
-                         static_cast<float>(atari2600::AtariMachine::NtscHeight);
-      const float height=std::max(1.0F,std::min(available.y,available.x/aspect));
-      const float width=height*aspect;
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.0F,(available.x-width)*0.5F));
-      ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height));
-
-      ImGui::Separator();
       const auto& cart=state.machine.cartridge();
-      const auto& cpu=state.machine.cpu_state();
-      ImGui::Text("ROM: %s | %zu bytes | frame %llu",
-          cart.source.filename().string().c_str(),cart.size(),
+      ImGui::TextWrapped("%s",cart.source.filename().string().c_str());
+      ImGui::Text("%zu bytes  ·  NTSC profile",cart.size());
+      ImGui::TextDisabled("SHA-256");
+      ImGui::PushTextWrapPos(0.0F);
+      ImGui::TextUnformatted(cart.sha256.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::Separator();
+      ImGui::TextDisabled("PREVIEW STATUS");
+      ImGui::TextColored(state.playing?ImVec4(0.35F,0.85F,0.55F,1.0F):
+                                      ImVec4(0.85F,0.72F,0.35F,1.0F),
+                         "%s",state.playing?"Running":"Paused");
+      ImGui::Text("Frame  %llu",
           static_cast<unsigned long long>(state.machine.frame_count()));
-      ImGui::Text("CPU  PC=$%04X  A=$%02X  X=$%02X  Y=$%02X  SP=$%02X  P=$%02X  cycles=%llu",
-          cpu.pc,cpu.a,cpu.x,cpu.y,cpu.sp,cpu.status,
-          static_cast<unsigned long long>(cpu.cycles));
-      ImGui::TextDisabled("Developer reference preview only. Exported games execute generated native C++ blocks, not this interpreter harness.");
-
     } else {
-      ImGui::TextWrapped("Open a legally obtained 2 KiB or 4 KiB linear cartridge to inspect it, analyze its code and export a standalone native project. The preview panel is a development-only reference harness; it is not the exported game's execution path.");
+      ImGui::TextWrapped("No cartridge loaded. Open a legally obtained 2 KiB or 4 KiB ROM to inspect it and generate a standalone native project.");
       ImGui::Spacing();
-      ImGui::TextUnformatted("Initial compatibility targets");
+      ImGui::TextDisabled("INITIAL TEST TARGETS");
       ImGui::BulletText("Oink!");
       ImGui::BulletText("Barnstorming");
       ImGui::BulletText("Pitfall!");
       ImGui::BulletText("Yars' Revenge");
     }
+    if (!state.error.empty()) {
+      ImGui::Separator();
+      ImGui::TextColored(ImVec4(1.0F,0.36F,0.32F,1.0F),"Cartridge error");
+      ImGui::TextWrapped("%s",state.error.c_str());
+    }
+    if (!state.runtime_error.empty()) {
+      ImGui::Separator();
+      ImGui::TextColored(ImVec4(1.0F,0.55F,0.28F,1.0F),"Runtime error");
+      ImGui::TextWrapped("%s",state.runtime_error.c_str());
+    }
+    if (!export_status_to_show.empty()) {
+      ImGui::Separator();
+      ImGui::TextDisabled("EXPORT");
+      ImGui::TextWrapped("%s",export_status_to_show.c_str());
+    }
+    ImGui::Spacing();
+    draw_controls(state);
     ImGui::EndChild();
+
+    ImGui::SameLine(0,12.0F);
+    ImGui::BeginChild("GameWorkspace",ImVec2(0,0),true);
+    ImGui::TextDisabled("GAME VIEW");
+    ImGui::SameLine();
+    ImGui::TextDisabled(state.loaded
+        ? "Reference preview · generated projects run separately"
+        : "Waiting for a cartridge");
+    ImGui::Separator();
+    if (state.loaded) {
+      const ImVec2 available=ImGui::GetContentRegionAvail();
+      // Present the 160x262 raster in a television-shaped 4:3 viewing area.
+      const float aspect=4.0F/3.0F;
+      const float width=std::max(1.0F,std::min(available.x,available.y*aspect));
+      const float height=width/aspect;
+      const float offset_x=std::max(0.0F,(available.x-width)*0.5F);
+      const float offset_y=std::max(0.0F,(available.y-height)*0.5F);
+      ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX()+offset_x,
+                                 ImGui::GetCursorPosY()+offset_y));
+      ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height));
+      const auto& cpu=state.machine.cpu_state();
+      ImGui::Separator();
+      ImGui::Text("PC $%04X    A $%02X    X $%02X    Y $%02X    SP $%02X    P $%02X",
+          cpu.pc,cpu.a,cpu.x,cpu.y,cpu.sp,cpu.status);
+      ImGui::TextDisabled("Cycles %llu  ·  frame %llu  ·  Native export uses generated C++ blocks.",
+          static_cast<unsigned long long>(cpu.cycles),
+          static_cast<unsigned long long>(state.machine.frame_count()));
+    } else {
+      ImGui::Spacing();
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Welcome to Atari 2600 Recomp");
+      ImGui::TextWrapped("Load a cartridge to view its metadata, inspect the reference runtime, remap inputs and export a self-contained native game project.");
+      ImGui::Spacing();
+      if (ImGui::Button("Choose a ROM to get started",ImVec2(260,44))) {
+        SDL_ShowOpenFileDialog(on_file_selected,&state,window,kRomFilters,2,nullptr,false);
+      }
+      ImGui::Spacing();
+      ImGui::TextDisabled("The reference preview is a development tool. Exported games execute generated native C++ and include their own small launcher.");
+    }
     ImGui::EndChild();
     ImGui::End();
 
