@@ -1,28 +1,151 @@
 #include "atari2600/cartridge.hpp"
+
 #include <SDL3/SDL.h>
-#include <iostream>
-int main(int argc, char** argv) {
-  if (argc != 2) {
-    std::cerr << "Usage: atari2600-recomp <game.rom>\nInitial support: raw 2 KiB and 4 KiB ROMs.\n";
-    return 2;
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlrenderer3.h>
+
+#include <filesystem>
+#include <string>
+
+namespace {
+struct AppState {
+  atari2600::Cartridge cartridge;
+  std::string error;
+  bool loaded{false};
+};
+
+void SDLCALL on_file_selected(void* userdata, const char* const* files, int) {
+  auto& state = *static_cast<AppState*>(userdata);
+  if (files == nullptr || files[0] == nullptr) return;
+  const auto result = atari2600::load_cartridge(std::filesystem::path(files[0]));
+  if (!result) {
+    state.error = result.error;
+    state.loaded = false;
+    return;
   }
-  auto result = atari2600::load_cartridge(argv[1]);
-  if (!result) { std::cerr << "ROM error: " << result.error << '\n'; return 1; }
-  const auto& cart = result.cartridge;
-  std::cout << "Loaded " << cart.source.filename().string() << " (" << cart.size()
-            << " bytes)\nReset vector: $" << std::hex << cart.reset_vector << std::dec << '\n';
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
-    std::cerr << "SDL initialization failed: " << SDL_GetError() << '\n'; return 1;
+  state.cartridge = result.cartridge;
+  state.error.clear();
+  state.loaded = true;
+}
+}
+
+int main() {
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
+
+  SDL_Window* window = SDL_CreateWindow(
+      "Atari 2600 Recomp", 1000, 680,
+      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  if (window == nullptr) {
+    SDL_Quit();
+    return 1;
   }
-  SDL_Window* window = SDL_CreateWindow("Atari 2600 Recomp — runtime under development", 640, 480, SDL_WINDOW_RESIZABLE);
-  if (!window) { std::cerr << "Window creation failed: " << SDL_GetError() << '\n'; SDL_Quit(); return 1; }
-  std::cout << "Cartridge loaded. CPU/TIA execution is not implemented yet.\n";
+
+  SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
+  if (renderer == nullptr) {
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 1;
+  }
+
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGui::StyleColorsDark();
+  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  if (!ImGui_ImplSDL3_InitForSDLRenderer(window, renderer) ||
+      !ImGui_ImplSDLRenderer3_Init(renderer)) {
+    ImGui::DestroyContext();
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 1;
+  }
+
+  AppState state;
   bool running = true;
   while (running) {
     SDL_Event event;
-    while (SDL_PollEvent(&event)) if (event.type == SDL_EVENT_QUIT) running = false;
-    SDL_Delay(16);
+    while (SDL_PollEvent(&event)) {
+      ImGui_ImplSDL3_ProcessEvent(&event);
+      if (event.type == SDL_EVENT_QUIT) running = false;
+    }
+
+    ImGui_ImplSDL3_NewFrame();
+    ImGui_ImplSDLRenderer3_NewFrame();
+    ImGui::NewFrame();
+
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::Begin("Atari 2600 Recomp", nullptr,
+                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+
+    ImGui::TextUnformatted("Atari 2600 game library");
+    ImGui::TextDisabled("GUI and CLI share the same cartridge and runtime libraries.");
+    ImGui::Separator();
+
+    if (ImGui::Button("Open ROM...", ImVec2(150, 36))) {
+      const SDL_DialogFileFilter filters[] = {
+          {"Atari 2600 ROMs", "a26;bin;rom;2k;4k"},
+          {"All files", "*"}
+      };
+      SDL_ShowOpenFileDialog(on_file_selected, &state, window, filters, 2, nullptr, false);
+    }
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!state.loaded);
+    ImGui::Button("Play game (runtime in development)", ImVec2(270, 36));
+    ImGui::EndDisabled();
+
+    ImGui::Spacing();
+    if (!state.error.empty()) {
+      ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.30F, 1.0F), "%s", state.error.c_str());
+    }
+
+    if (state.loaded) {
+      ImGui::BeginChild("CartridgeDetails", ImVec2(0, 150), true);
+      ImGui::Text("Loaded: %s", state.cartridge.source.filename().string().c_str());
+      ImGui::Text("ROM size: %zu bytes (%zu KiB)", state.cartridge.size(),
+                  state.cartridge.size() / 1024);
+      ImGui::Text("Cartridge type: %s",
+                  state.cartridge.size() == 4096 ? "4K linear" : "2K linear");
+      ImGui::Text("Reset vector: $%04X", state.cartridge.reset_vector);
+      ImGui::TextColored(ImVec4(0.45F, 0.85F, 0.55F, 1.0F), "Cartridge validation passed.");
+      ImGui::EndChild();
+    } else {
+      ImGui::BeginChild("Welcome", ImVec2(0, 150), true);
+      ImGui::TextWrapped("Open a legally obtained .a26, .bin, or .rom image to inspect it. "
+                         "The first target is standard 2 KiB and 4 KiB cartridges.");
+      ImGui::EndChild();
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Initial game compatibility targets");
+    ImGui::BulletText("Oink!");
+    ImGui::BulletText("Barnstorming");
+    ImGui::BulletText("Pitfall!");
+    ImGui::BulletText("Yars' Revenge");
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextWrapped("Current development stage: cartridge loading and inspection. "
+                       "6507 execution, cycle-accurate TIA video/audio, and native "
+                       "recompilation are not implemented yet. A loaded ROM is not "
+                       "playable until those components are complete.");
+
+    ImGui::End();
+    ImGui::Render();
+
+    SDL_SetRenderDrawColor(renderer, 20, 23, 30, 255);
+    SDL_RenderClear(renderer);
+    ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+    SDL_RenderPresent(renderer);
   }
+
+  ImGui_ImplSDLRenderer3_Shutdown();
+  ImGui_ImplSDL3_Shutdown();
+  ImGui::DestroyContext();
+  SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
   SDL_Quit();
   return 0;
