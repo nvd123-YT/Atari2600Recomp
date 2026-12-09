@@ -30,6 +30,8 @@ int main() {
   assert(native.native_instruction_count==analysis.instruction_count);
   assert(native.source.find("atari2600::native::execute<0xA9>")!=std::string::npos);
   assert(native.source.find("switch (cpu.pc)")!=std::string::npos);
+  assert(native.source.find("#include \"atari2600/machine.hpp\"\n")!=std::string::npos);
+  assert(native.source.find("\\n") == std::string::npos);
   assert(!atari2600::NativeRecompiler::generate_cpp(analysis,"invalid namespace").success);
 
   atari2600::AtariMachine machine;
