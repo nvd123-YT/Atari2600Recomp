@@ -479,14 +479,16 @@ CpuStepResult AtariMachine::step_instruction() {
   impl_->update_inputs();
   const auto result = impl_->cpu.step(*this);
   if (!result.supported) {
+    const auto address = result.instruction_address;
+    const auto hex = "0123456789ABCDEF";
     impl_->error = "Unsupported 6502 opcode $" +
-        std::string(1,"0123456789ABCDEF"[(result.opcode >> 4U) & 0x0fU]) +
-        std::string(1,"0123456789ABCDEF"[result.opcode & 0x0fU]) +
-        " at PC $" +
-        std::string(1,"0123456789ABCDEF"[(impl_->cpu.state().pc >> 12U) & 0x0fU]) +
-        std::string(1,"0123456789ABCDEF"[(impl_->cpu.state().pc >> 8U) & 0x0fU]) +
-        std::string(1,"0123456789ABCDEF"[(impl_->cpu.state().pc >> 4U) & 0x0fU]) +
-        std::string(1,"0123456789ABCDEF"[impl_->cpu.state().pc & 0x0fU]);
+        std::string(1,hex[(result.opcode >> 4U) & 0x0fU]) +
+        std::string(1,hex[result.opcode & 0x0fU]) +
+        " at address $" +
+        std::string(1,hex[(address >> 12U) & 0x0fU]) +
+        std::string(1,hex[(address >> 8U) & 0x0fU]) +
+        std::string(1,hex[(address >> 4U) & 0x0fU]) +
+        std::string(1,hex[address & 0x0fU]);
     return result;
   }
 
