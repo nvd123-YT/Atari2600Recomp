@@ -339,8 +339,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
     push(bus, static_cast<std::uint8_t>(state_.pc & 0xffU), 4);
     const auto high = fetch(bus, 5);
     state_.pc = static_cast<std::uint16_t>(low | (static_cast<std::uint16_t>(high) << 8U));
-    state_.cycles += instruction.cycles;
-    return {opcode, instruction.cycles, true};
+    return finish(instruction.cycles);
   }
 
   if (op == Op::RTS) {
@@ -351,8 +350,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
     const auto target = static_cast<std::uint16_t>(low | (static_cast<std::uint16_t>(high) << 8U));
     (void)read(bus, target, 5);
     state_.pc = static_cast<std::uint16_t>(target + 1U);
-    state_.cycles += instruction.cycles;
-    return {opcode, instruction.cycles, true};
+    return finish(instruction.cycles);
   }
 
   if (op == Op::RTI) {
@@ -362,8 +360,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
     const auto low = pull(bus, 4);
     const auto high = pull(bus, 5);
     state_.pc = static_cast<std::uint16_t>(low | (static_cast<std::uint16_t>(high) << 8U));
-    state_.cycles += instruction.cycles;
-    return {opcode, instruction.cycles, true};
+    return finish(instruction.cycles);
   }
 
   if (op == Op::JMP) {
@@ -381,8 +378,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
       state_.pc = static_cast<std::uint16_t>(
           target_low | (static_cast<std::uint16_t>(target_high) << 8U));
     }
-    state_.cycles += instruction.cycles;
-    return {opcode, instruction.cycles, true};
+    return finish(instruction.cycles);
   }
 
   if (is_branch(op)) {
@@ -589,7 +585,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
       set_nz(result);
       break;
     }
-    default: return {opcode,0,false};
+    default: return finish(0, false);
   }
 
   return finish(used);
