@@ -1,0 +1,58 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release (GUI + CLI)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ATARI2600_BUILD_GUI": "ON",
+        "ATARI2600_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "cli-only",
+      "displayName": "CLI only (no SDL3/ImGui)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cli",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ATARI2600_BUILD_GUI": "OFF",
+        "ATARI2600_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "cli-only",
+      "configurePreset": "cli-only"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cli-only",
+      "configurePreset": "cli-only",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
