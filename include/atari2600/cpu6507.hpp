@@ -32,6 +32,7 @@ struct CpuStepResult {
   std::uint8_t opcode{};
   std::uint8_t cycles{};
   bool supported{true};
+  std::uint16_t instruction_address{};
 };
 
 // MOS 6507 execution core. The 6507 exposes a 13-bit address bus; addresses
