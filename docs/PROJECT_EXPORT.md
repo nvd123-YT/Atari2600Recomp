@@ -72,7 +72,7 @@ The launcher is a small native desktop entry point inspired by the convenience o
 - It provides reset, fullscreen, keyboard input, SDL gamepad input, four analog paddle channels, and audio playback where those capabilities are present in the generated runtime.
 - The generated runtime implements the small adapter in `include/launcher/game_api.hpp`; the factory is emitted in `src/generated/game_entry.cpp`.
 - CMake builds the launcher together with the generated game and required runtime sources. It fetches a pinned SDL3 version if no suitable package is installed.
-- The launcher source is copied into the exported project. It must not link back to the original tool's install directory or require the original application at runtime.
+- The launcher source is copied into the exported project. It must not link back to the original tool's install directory or require the original application at runtime. The current CI test compiles generated native game files against the adapter/runtime; the directory/ZIP generator still needs to assemble the complete dependency closure into the final project.
 
 This is a game launcher, not a second full development environment. Advanced recompilation, debugging, code analysis, and export authoring remain in the main application.
 

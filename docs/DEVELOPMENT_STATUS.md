@@ -13,6 +13,7 @@
 - First native C++ code generator: emits a dispatcher and compile-time-specialized native instruction calls for every statically discovered block.
 - Native-only frame execution API: it dispatches generated native blocks and fails closed on a missing block; it never calls the interpreter instruction stepper.
 - CLI `recompile <rom> --output-dir <folder>` emits the native dispatcher source/header, cartridge data source/header, and a game-entry adapter for the standalone launcher.
+- CI end-to-end native project check: creates an original synthetic cartridge, invokes the real CLI generator, compiles the five emitted files, instantiates the generated `recomp::Game` and runs native frames.
 - Initial 13-bit Atari memory decoder with RIOT 128-byte RAM, port direction/latches, and timer registers.
 - Initial TIA beam/raster renderer, player/missile/playfield/ball register model, collision latches, joystick fire input and color output.
 - Initial two-channel TIA audio register model, approximate waveform generator, 48 kHz sample queue, and SDL playback stream.
@@ -29,7 +30,8 @@
 - Undocumented opcodes are reported as unsupported; no bank-switched cartridge mappers.
 - No external 6502 functional suite or Stella differential test has been run against this implementation.
 - No keypad or real paddle-dial hardware interface has been validated. Paddle input currently accepts gamepad axes and keyboard adjustments.
-- On-demand native compilation for unresolved/dynamic blocks, complete game-project exporter/launcher integration, advanced debugger, save states, rewind and release packaging are not implemented.
+- On-demand native compilation for unresolved/dynamic blocks, complete GUI folder/ZIP exporter, full launcher configuration/options, advanced debugger, save states, rewind and release packaging are not implemented.
+- The new synthetic native-project check does not certify commercial-game compatibility.
 - The generated adapter embeds cartridge read-data as a C++ array (not a separate .a26 file); this remains potentially copyrighted material.
 - The first code generator only covers statically discovered documented opcodes; generated Oink! code has not yet passed a host compiler or gameplay test.
 - The reference interpreter is a development test oracle only and is not the intended exported game execution model.
