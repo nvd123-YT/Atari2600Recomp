@@ -1,6 +1,7 @@
 #include "atari2600/exporter.hpp"
 #include <cctype>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <system_error>
 #include <utility>
