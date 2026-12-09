@@ -178,17 +178,18 @@ int main() {
                 static_cast<int>(frame.width*sizeof(std::uint32_t)));
         SDL_SetRenderDrawColor(renderer,0,0,0,255);
         SDL_RenderClear(renderer);
-        const auto output=SDL_GetRenderOutputSize(renderer);
+        int output_width=0,output_height=0;
+        SDL_GetRenderOutputSize(renderer,&output_width,&output_height);
         const float aspect=static_cast<float>(frame.width)/static_cast<float>(frame.height);
-        float width=static_cast<float>(output.w);
+        float width=static_cast<float>(output_width);
         float height=width/aspect;
-        if (height>static_cast<float>(output.h)) {
-          height=static_cast<float>(output.h);
+        if (height>static_cast<float>(output_height)) {
+          height=static_cast<float>(output_height);
           width=height*aspect;
         }
         const SDL_FRect destination{
-          (static_cast<float>(output.w)-width)*0.5F,
-          (static_cast<float>(output.h)-height)*0.5F,width,height};
+          (static_cast<float>(output_width)-width)*0.5F,
+          (static_cast<float>(output_height)-height)*0.5F,width,height};
         SDL_RenderTexture(renderer,texture,nullptr,&destination);
       }
     } else {
