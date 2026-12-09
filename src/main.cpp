@@ -173,7 +173,7 @@ int main() {
         update_joystick(state);
       } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                  event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
-        set_gamepad_button(state,event.gbutton.button,
+        set_gamepad_button(state,static_cast<SDL_GamepadButton>(event.gbutton.button),
                            event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
       }
     }
