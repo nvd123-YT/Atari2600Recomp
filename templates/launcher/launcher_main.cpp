@@ -212,16 +212,12 @@ recomp::InputState make_input(AppState& state) {
   const auto axis=[&state](SDL_GamepadAxis selected) -> Sint16 {
     return state.gamepad ? SDL_GetGamepadAxis(state.gamepad,selected) : 0;
   };
-  const auto pad_down=[&state](SDL_GamepadButton button) {
-    return state.gamepad && SDL_GetGamepadButton(state.gamepad,button);
-  };
-
   auto& p0=input.joysticks[0];
   auto& p1=input.joysticks[1];
-  p0={action_down(state,0) || pad_down(SDL_GAMEPAD_BUTTON_DPAD_UP) || axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTY)),
-      action_down(state,1) || pad_down(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTY)),
-      action_down(state,2) || pad_down(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTX)),
-      action_down(state,3) || pad_down(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTX)),
+  p0={action_down(state,0) || axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTY)),
+      action_down(state,1) || axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTY)),
+      action_down(state,2) || axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTX)),
+      action_down(state,3) || axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTX)),
       action_down(state,4)};
   p1={action_down(state,5) || axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
       action_down(state,6) || axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
@@ -273,7 +269,7 @@ void draw_options(AppState& state) {
     }
   }
 
-  if (ImGui::CollapsingHeader("Audio",&ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (ImGui::CollapsingHeader("Audio",ImGuiTreeNodeFlags_DefaultOpen)) {
     if (ImGui::Checkbox("Mute", &state.settings.muted)) save_settings(state);
     if (ImGui::SliderFloat("Volume",&state.settings.volume,0.0F,2.0F,"%.2f")) save_settings(state);
   }
@@ -295,7 +291,7 @@ void draw_options(AppState& state) {
   }
 
   if (ImGui::CollapsingHeader("Controller remapping")) {
-    for (std::size_t i=0;i<kActionCount;++i) {
+    for (std::size_t i=0;i<state.settings.buttons.size();++i) {
       ImGui::PushID(static_cast<int>(100+i));
       ImGui::TextUnformatted(kActionNames[i]);
       ImGui::SameLine(220);
@@ -444,7 +440,7 @@ int main() {
           state.button_down.fill(false);
           save_settings(state);
         } else {
-          for (std::size_t i=0;i<kActionCount;++i)
+          for (std::size_t i=0;i<state.settings.buttons.size();++i)
             if (state.settings.buttons[i]==button) state.button_down[i]=pressed;
         }
       }
