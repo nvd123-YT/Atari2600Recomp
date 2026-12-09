@@ -20,6 +20,11 @@ struct JoystickState {
   bool fire{};
 };
 
+struct PaddleState {
+  std::uint8_t position{128};
+  bool fire{};
+};
+
 struct MachineRunResult {
   bool ok{true};
   bool frame_advanced{false};
@@ -55,6 +60,11 @@ public:
   [[nodiscard]] std::string_view last_error() const noexcept;
 
   void set_joystick(unsigned player, JoystickState state);
+  // Paddle indices 0/1 are on controller port 0; 2/3 are on port 1.
+  // Positions range from 0 (fast charge) to 255 (slow charge).
+  void set_paddle(unsigned paddle, std::uint8_t position);
+  void set_paddle_fire(unsigned player, bool pressed);
+  [[nodiscard]] std::uint8_t paddle_position(unsigned paddle) const noexcept;
   void set_console_switches(std::uint8_t active_low_switches) noexcept;
 
   [[nodiscard]] CpuStepResult step_instruction();
