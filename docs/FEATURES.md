@@ -101,6 +101,6 @@ The GUI must call the same library operations as the CLI; it must not maintain a
 
 ## Honest current status
 
-As of this roadmap update, the repository has a minimal GUI, CLI, and 2 KiB/4 KiB cartridge inspection path. The CPU, TIA, RIOT, playable game runtime, native code generator, debugger, save states, and generated-project exporter are **not implemented yet**. Oink! is the only supplied test image so far; its 4 KiB file size and SHA-256 are recorded in `GAME_COMPATIBILITY.md`, but it has not been run.
+The current branch adds SHA-256 cartridge identification to the existing 2 KiB/4 KiB loader. The CLI's `hash` command outputs a lowercase digest, and the GUI displays it with a copy button. The CPU, TIA, RIOT, playable game runtime, native code generator, debugger, save states, and generated-project exporter are still **not implemented**. Oink! is the only supplied test image so far; its file size and SHA-256 are recorded in `GAME_COMPATIBILITY.md`, but it has not been run.
 
 The first required milestone is not a polished mock UI. It is an end-to-end, original test cartridge that executes, draws a frame, responds to input, and can be tested automatically. The native recompiler and generated project export follow on top of a verified hardware runtime.
