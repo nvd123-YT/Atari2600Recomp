@@ -34,8 +34,8 @@ constexpr const char* kActionNames[kKeyboardActionCount] = {
 
 constexpr SDL_Keycode kDefaultKeys[kKeyboardActionCount] = {
     SDLK_UP,SDLK_DOWN,SDLK_LEFT,SDLK_RIGHT,SDLK_SPACE,
-    SDLK_w,SDLK_s,SDLK_a,SDLK_d,SDLK_f,
-    SDLK_j,SDLK_l,SDLK_i,SDLK_k,SDLK_KP_4,SDLK_KP_6,SDLK_KP_8,SDLK_KP_2
+    SDLK_W,SDLK_S,SDLK_A,SDLK_D,SDLK_F,
+    SDLK_J,SDLK_L,SDLK_I,SDLK_K,SDLK_KP_4,SDLK_KP_6,SDLK_KP_8,SDLK_KP_2
 };
 
 constexpr SDL_GamepadButton kDefaultButtons[kGamepadActionCount] = {
