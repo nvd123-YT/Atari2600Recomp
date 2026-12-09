@@ -13,6 +13,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(GNUInstallDirs)
+
 include(FetchContent)
 
 if(ATARI2600_BUILD_GUI)
@@ -62,9 +64,15 @@ add_library(atari2600_core
   src/cpu6507.cpp
   src/machine.cpp
   src/recompiler.cpp
+  src/exporter.cpp
 )
 target_include_directories(atari2600_core PUBLIC include)
 target_compile_features(atari2600_core PUBLIC cxx_std_20)
+
+target_compile_definitions(atari2600_core PRIVATE
+  ATARI2600_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  ATARI2600_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/atari2600recomp"
+)
 
 if(MSVC)
   target_compile_options(atari2600_core PRIVATE /W4 /permissive-)
@@ -85,8 +93,22 @@ if(ATARI2600_BUILD_GUI)
   )
 endif()
 
-include(GNUInstallDirs)
 install(TARGETS atari2600-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+install(DIRECTORY templates/launcher
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/templates
+)
+install(DIRECTORY include/atari2600
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/include
+)
+install(FILES
+  src/cartridge.cpp
+  src/hash.cpp
+  src/cpu6507.cpp
+  src/machine.cpp
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/src
+)
+
 if(ATARI2600_BUILD_GUI)
   install(TARGETS atari2600-gui
     BUNDLE DESTINATION .
@@ -161,4 +183,8 @@ if(ATARI2600_BUILD_TESTS)
   )
   target_link_libraries(atari2600-generated-project-tests PRIVATE atari2600_core)
   add_test(NAME generated-native-project-tests COMMAND atari2600-generated-project-tests)
+
+  add_executable(atari2600-exporter-tests tests/exporter_tests.cpp)
+  target_link_libraries(atari2600-exporter-tests PRIVATE atari2600_core)
+  add_test(NAME project-exporter-tests COMMAND atari2600-exporter-tests)
 endif()

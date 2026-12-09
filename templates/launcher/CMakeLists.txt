@@ -33,21 +33,28 @@ file(GLOB_RECURSE GENERATED_GAME_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/src/generated/*.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.cpp"
 )
-
 if(NOT GENERATED_GAME_SOURCES)
   message(FATAL_ERROR "No generated game/runtime C++ source found under src/generated or src/runtime.")
 endif()
 
-add_executable(game-launcher
-  launcher/launcher_main.cpp
-  ${GENERATED_GAME_SOURCES}
-)
-target_include_directories(game-launcher PRIVATE
+add_library(generated-game STATIC ${GENERATED_GAME_SOURCES})
+target_include_directories(generated-game PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/generated"
+  "${CMAKE_CURRENT_SOURCE_DIR}/launcher"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/generated"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime"
 )
-target_link_libraries(game-launcher PRIVATE SDL3::SDL3)
+
+add_executable(game-launcher launcher/launcher_main.cpp)
+target_link_libraries(game-launcher PRIVATE generated-game SDL3::SDL3)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(native-startup-test tests/native_startup.cpp)
+  target_link_libraries(native-startup-test PRIVATE generated-game)
+  add_test(NAME native-startup COMMAND native-startup-test)
+endif()
 
 if(APPLE)
   set_target_properties(game-launcher PROPERTIES
