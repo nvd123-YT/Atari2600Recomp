@@ -98,7 +98,7 @@ int recompile_rom(int argc,char** argv) {
     return 1;
   }
   const auto analysis=atari2600::RomAnalyzer::analyze(loaded.cartridge);
-  const auto compiled=atari2600::NativeRecompiler::generate_cpp(analysis);
+  const auto compiled=atari2600::NativeRecompiler::generate_cpp(loaded.cartridge,analysis);
   if (!compiled.success) {
     std::cerr << "Native recompilation refused: " << compiled.error << '\n';
     return 3;

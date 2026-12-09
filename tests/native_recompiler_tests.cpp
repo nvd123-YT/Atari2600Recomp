@@ -39,8 +39,10 @@ int main() {
   assert(native.game_data_source.find("0x4E")!=std::string::npos);
   assert(native.game_entry_source.find("run_native_frame")!=std::string::npos);
   assert(native.game_entry_source.find("run_frame(const recomp::InputState&")!=std::string::npos);
+  assert(native.game_entry_source.find("std::string_view last_error() const override")!=std::string::npos);
+  assert(native.game_data_source.find("#include \"native_game_data.hpp\"\n")!=std::string::npos);
   assert(native.header_source.find("namespace atari2600_generated")!=std::string::npos);
-  assert(!atari2600::NativeRecompiler::generate_cpp(analysis,"invalid namespace").success);
+  assert(!atari2600::NativeRecompiler::generate_cpp(cartridge.cartridge,analysis,"invalid namespace").success);
 
   atari2600::AtariMachine machine;
   assert(machine.load(cartridge.cartridge));
