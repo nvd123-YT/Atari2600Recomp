@@ -54,7 +54,7 @@ jobs:
           -DINSTALL_PREFIX=staging
           -DBIN_DIR=bin
           -DWORK_DIR=installed-export-smoke
-          -DROM_GENERATOR_PATH_FILE=build/native_fixture_rom_generator.txt
+          -DROM_GENERATOR_PATH_FILE=build/Release/native_fixture_rom_generator.txt
           -P tests/verify_installed_export.cmake
 
       - name: Verify exporter resources are embedded in the macOS app bundle

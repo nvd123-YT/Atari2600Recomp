@@ -639,12 +639,14 @@ int main() {
     ImGui::Separator();
     if (state.loaded) {
       const ImVec2 available=ImGui::GetContentRegionAvail();
+      // Reserve room for the live CPU/frame readout below the picture.
       // Present the 160x262 raster in a television-shaped 4:3 viewing area.
       const float aspect=4.0F/3.0F;
-      const float width=std::max(1.0F,std::min(available.x,available.y*aspect));
+      const float image_area_height=std::max(1.0F,available.y-82.0F);
+      const float width=std::max(1.0F,std::min(available.x,image_area_height*aspect));
       const float height=width/aspect;
       const float offset_x=std::max(0.0F,(available.x-width)*0.5F);
-      const float offset_y=std::max(0.0F,(available.y-height)*0.5F);
+      const float offset_y=std::max(0.0F,(image_area_height-height)*0.5F);
       ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX()+offset_x,
                                  ImGui::GetCursorPosY()+offset_y));
       ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height));
