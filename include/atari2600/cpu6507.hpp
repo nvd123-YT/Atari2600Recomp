@@ -13,6 +13,7 @@ public:
   virtual ~CpuBus() = default;
   virtual void begin_instruction(std::uint64_t) {}
   virtual void end_instruction(std::uint8_t) {}
+  virtual void after_instruction() {}
   [[nodiscard]] virtual std::uint8_t read(std::uint16_t address,
                                           std::uint8_t cycle_offset) = 0;
   virtual void write(std::uint16_t address, std::uint8_t value,
@@ -72,6 +73,7 @@ public:
   [[nodiscard]] static CpuOpcodeInfo describe_opcode(std::uint8_t opcode) noexcept;
 
   [[nodiscard]] const CpuState& state() const noexcept { return state_; }
+  [[nodiscard]] CpuState& mutable_state_for_native() noexcept { return state_; }
   void set_state(CpuState state) noexcept;
 
 private:
