@@ -13,7 +13,7 @@ The expected workflow is:
 5. Generate the project locally and inspect its file list.
 6. Create an empty GitHub repository and push the exported folder using the displayed commands. The app does not need GitHub credentials or permission to create/push repositories.
 
-The export action remains unavailable until actual native code generation and the standalone runtime are implemented. A placeholder project must never be presented as a successful recompilation.
+The export action remains unavailable until actual native code generation and the standalone runtime are implemented. A placeholder project must never be presented as a successful recompilation. The standalone launcher is for the **native generated game**, not for launching the original ROM in an interpreter.
 
 ## Required export contents
 

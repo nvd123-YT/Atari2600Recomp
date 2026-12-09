@@ -15,7 +15,7 @@ Atari 2600 Recomp is intended to be a useful **recompilation and game-developmen
 
 The desktop GUI includes cartridge selection, playback/frame stepping, CPU status, and controls remapping. The remapping panel supports keyboard keys, gamepad buttons and per-paddle gamepad axis assignment; bindings are saved in the user's preferences directory.
 
-The headless CLI exposes cartridge inspection and interpreter-based run/screenshot commands. Additional analysis/recompile/export/trace commands remain roadmap items until implemented.
+The headless CLI exposes cartridge inspection, static reachable-code analysis and disassembly. The interpreter-driven `run` command is explicitly a development-only reference harness, not the final play mode. Native C++ block generation, host compilation and standalone project export remain in progress.
 
 ## Controller hardware paths
 
@@ -25,10 +25,11 @@ The headless CLI exposes cartridge inspection and interpreter-based run/screensh
 
 ## Native code generation and export
 
-- Static disassembly/control-flow analysis, stable-block native translation and dynamic-code fallback.
+- **Implemented front end:** static reachable-code disassembly, direct branch/call discovery, basic-block grouping, dynamic-exit diagnostics and JSON analysis reports.
+- **Still required:** intermediate representation, native C++ block translation, on-demand native compilation for unresolved dynamic paths, source maps and native dispatch.
 - Standalone native game projects with runtime sources, reports, tests, source maps and user-owned GitHub Actions.
 - A copied lightweight launcher source tree under `templates/launcher/`, with an SDL3 window, native game adapter API, keyboard and gamepad joystick/paddle input, reset/fullscreen shortcuts, and audio output.
-- The actual code generator and directory/ZIP exporter remain unimplemented; no placeholder export is presented as a successful recompile.
+- The actual native block code generator and directory/ZIP exporter remain unimplemented; no placeholder export is presented as a successful recompile.
 
 ## Validation and testing
 

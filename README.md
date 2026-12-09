@@ -11,7 +11,7 @@ Build the application as described below, then run:
     atari2600-cli info "Oink! (USA).a26"
     atari2600-cli run "Oink! (USA).a26" --frames 120 --screenshot oink.ppm
 
-The CLI prints frame count, cycle count, final CPU registers and reports unsupported opcodes or frame timeouts. The screenshot is a 160x262 PPM image. The GUI opens local ROMs, supports Play/Pause, Reset and Step Frame, and lets you remap controls from the **Controls & remapping** panel.
+The temporary `run` command is a development-only reference harness for checking CPU/peripheral behavior; it is not a native recompiled game. The static `analyze` and `disassemble` commands are the first native-recompiler front-end tools. The GUI's reference preview is likewise for bring-up and differential testing only.
 
 The main GUI defaults are arrow keys + Space for joystick 1 and WASD + F for joystick 2. Paddle keyboard defaults are J/L, I/K and the numeric keypad. The connected gamepad maps its D-pad and face buttons to joystick controls; its left/right analog sticks map to the four paddle channels. You can remap keyboard bindings, gamepad buttons and paddle axes. Settings are stored locally in the application's preferences directory.
 

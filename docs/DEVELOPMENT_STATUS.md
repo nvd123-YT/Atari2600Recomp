@@ -8,7 +8,8 @@
 - GUI cartridge picker, Play/Pause, Reset, Step Frame, CPU register display, controls remapping panel, local control preferences, keyboard input and SDL gamepad button/axis input.
 - Keyboard bindings for both joystick ports and four keyboard-adjustable paddles; gamepad button bindings for both joystick ports; configurable gamepad axis selection for four paddles.
 - Distinct digital joystick path through RIOT SWCHA and TIA fire inputs; analog paddle path through TIA INPT0-INPT3 charge-time behavior plus paddle fire.
-- Documented NMOS 6502 instruction interpreter used for the 6507, with instruction-relative bus events and cycle counter.
+- Documented NMOS 6502 instruction metadata and reference interpreter used for 6507 bring-up, with instruction-relative bus events and cycle counter.
+- Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, indirect/dynamic exit diagnostics and JSON reports.
 - Initial 13-bit Atari memory decoder with RIOT 128-byte RAM, port direction/latches, and timer registers.
 - Initial TIA beam/raster renderer, player/missile/playfield/ball register model, collision latches, joystick fire input and color output.
 - Initial two-channel TIA audio register model, approximate waveform generator, 48 kHz sample queue, and SDL playback stream.
@@ -25,7 +26,8 @@
 - Undocumented opcodes are reported as unsupported; no bank-switched cartridge mappers.
 - No external 6502 functional suite or Stella differential test has been run against this implementation.
 - No keypad or real paddle-dial hardware interface has been validated. Paddle input currently accepts gamepad axes and keyboard adjustments.
-- Native code generation, project exporter integration, advanced debugger, save states, rewind and release packaging are not implemented.
+- Native C++ block translation, native dynamic-block compilation/dispatch, generated project exporter integration, advanced debugger, save states, rewind and release packaging are not implemented.
+- The reference interpreter is a development test oracle only and is not the intended exported game execution model.
 
 ## Game targets
 
