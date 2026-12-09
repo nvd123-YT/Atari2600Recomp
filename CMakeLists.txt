@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(Atari2600Recomp VERSION 0.2.0 LANGUAGES CXX)
 
+# Avoid requiring a separately installed MSVC runtime on Windows releases.
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(ATARI2600_BUILD_GUI "Build the SDL3 + Dear ImGui desktop application" ON)
 option(ATARI2600_BUILD_TESTS "Build unit tests" ON)
 option(ATARI2600_FETCH_DEPS "Fetch pinned SDL3 and Dear ImGui sources when needed" ON)
