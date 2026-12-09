@@ -44,6 +44,7 @@ public:
   virtual void run_frame(const InputState& input) = 0;
   [[nodiscard]] virtual VideoFrame video_frame() const = 0;
   [[nodiscard]] virtual std::vector<float> take_audio_samples() = 0;
+  [[nodiscard]] virtual std::string_view last_error() const = 0;
 };
 
 [[nodiscard]] std::unique_ptr<Game> create_game();
