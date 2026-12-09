@@ -1,9 +1,11 @@
 #include "atari2600/cartridge.hpp"
 #include "atari2600/machine.hpp"
+#include "atari2600/recompiler.hpp"
 
 #include <charconv>
 #include <cstdint>
 #include <iomanip>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -17,14 +19,69 @@ void print_help() {
       << "  atari2600-cli info <rom>\n"
       << "  atari2600-cli validate <rom>\n"
       << "  atari2600-cli hash <rom>\n"
+      << "  atari2600-cli analyze <rom> [--json report.json]\n"
+      << "  atari2600-cli disassemble <rom>\n"
       << "  atari2600-cli run <rom> [--frames N] [--screenshot image.ppm] [--max-cycles N]\n\n"
       << "Supported cartridges: raw 2 KiB and 4 KiB linear images (.a26, .bin, .rom).\n"
-      << "The initial run command uses the software 6507/TIA/RIOT test runtime.\n";
+      << "analyze/disassemble statically inspect reachable 6507 code; run is a bring-up harness.\n";
 }
 
 bool parse_u64(std::string_view text, std::uint64_t& value) {
   const auto result = std::from_chars(text.data(),text.data()+text.size(),value);
   return result.ec == std::errc{} && result.ptr == text.data()+text.size();
+}
+
+
+int analyze_rom(int argc,char** argv,bool disassemble) {
+  if (argc<3) { print_help(); return 2; }
+  std::string json_path;
+  if (argc>3) {
+    if (!disassemble && argc==5 && std::string_view(argv[3])=="--json") {
+      json_path=argv[4];
+    } else {
+      std::cerr << "Invalid analysis options.\n";
+      return 2;
+    }
+  }
+
+  const auto loaded=atari2600::load_cartridge(argv[2]);
+  if (!loaded) {
+    std::cerr << "Invalid cartridge: " << loaded.error << '\n';
+    return 1;
+  }
+  const auto analysis=atari2600::RomAnalyzer::analyze(loaded.cartridge);
+  if (disassemble) {
+    std::cout << atari2600::RomAnalyzer::disassemble(loaded.cartridge,analysis);
+  } else {
+    std::cout << "Static ROM analysis\n"
+              << "ROM:             " << loaded.cartridge.source.filename().string() << '\n'
+              << "SHA-256:         " << loaded.cartridge.sha256 << '\n'
+              << "Entry point:     $" << std::uppercase << std::hex
+              << std::setw(4) << analysis.entry_point << std::dec << '\n'
+              << "Instructions:    " << analysis.instruction_count << '\n'
+              << "Basic blocks:    " << analysis.basic_block_count << '\n'
+              << "Distinct ops:    " << analysis.distinct_opcodes << '\n'
+              << "Dynamic exits:   " << analysis.dynamic_exit_count << '\n'
+              << "Unsupported ops: " << analysis.unsupported_opcode_count << '\n';
+    for (const auto& diagnostic : analysis.diagnostics) {
+      std::cout << (diagnostic.error ? "ERROR" : "NOTE") << " $" << std::uppercase
+                << std::hex << std::setw(4) << diagnostic.address << std::dec
+                << ": " << diagnostic.message << '\n';
+    }
+  }
+  if (!json_path.empty()) {
+    std::ofstream output(json_path,std::ios::binary);
+    if (!output) {
+      std::cerr << "Could not write analysis report: " << json_path << '\n';
+      return 4;
+    }
+    output << analysis.to_json(loaded.cartridge);
+    if (!output) {
+      std::cerr << "Failed while writing analysis report: " << json_path << '\n';
+      return 4;
+    }
+  }
+  return analysis.unsupported_opcode_count!=0 || analysis.reached_instruction_limit ? 3 : 0;
 }
 
 int run_game(int argc, char** argv) {
@@ -109,6 +166,8 @@ int main(int argc, char** argv) {
 
   const std::string_view command(argv[1]);
   if (command == "run") return run_game(argc,argv);
+  if (command == "analyze") return analyze_rom(argc,argv,false);
+  if (command == "disassemble") return analyze_rom(argc,argv,true);
 
   if ((command != "info" && command != "validate" && command != "hash") || argc != 3) {
     print_help();

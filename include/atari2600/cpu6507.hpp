@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace atari2600 {
 
@@ -35,6 +36,20 @@ struct CpuStepResult {
   std::uint16_t instruction_address{};
 };
 
+struct CpuOpcodeInfo {
+  std::string_view mnemonic;
+  std::string_view addressing_mode;
+  std::uint8_t length{1};
+  std::uint8_t cycles{};
+  bool page_cross_penalty{false};
+  bool supported{false};
+  bool conditional_branch{false};
+  bool direct_jump{false};
+  bool indirect_exit{false};
+  bool subroutine_call{false};
+  bool subroutine_return{false};
+};
+
 // MOS 6507 execution core. The 6507 exposes a 13-bit address bus; addresses
 // passed to CpuBus are therefore masked to $0000-$1FFF. This core implements
 // all documented NMOS 6502 instructions, including decimal arithmetic.
@@ -54,6 +69,7 @@ public:
   void reset(CpuBus& bus);
   [[nodiscard]] CpuStepResult step(CpuBus& bus);
   void add_stall_cycles(std::uint64_t cycles) noexcept { state_.cycles += cycles; }
+  [[nodiscard]] static CpuOpcodeInfo describe_opcode(std::uint8_t opcode) noexcept;
 
   [[nodiscard]] const CpuState& state() const noexcept { return state_; }
   void set_state(CpuState state) noexcept;

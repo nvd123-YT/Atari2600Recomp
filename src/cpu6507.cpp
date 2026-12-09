@@ -193,7 +193,96 @@ bool is_branch(Op op) {
          op == Op::BNE || op == Op::BPL || op == Op::BVC || op == Op::BVS;
 }
 
+std::string_view op_name(Op op) noexcept {
+  switch (op) {
+    case Op::ADC: return "ADC"; case Op::AND: return "AND";
+    case Op::ASL: return "ASL"; case Op::BCC: return "BCC";
+    case Op::BCS: return "BCS"; case Op::BEQ: return "BEQ";
+    case Op::BIT: return "BIT"; case Op::BMI: return "BMI";
+    case Op::BNE: return "BNE"; case Op::BPL: return "BPL";
+    case Op::BRK: return "BRK"; case Op::BVC: return "BVC";
+    case Op::BVS: return "BVS"; case Op::CLC: return "CLC";
+    case Op::CLD: return "CLD"; case Op::CLI: return "CLI";
+    case Op::CLV: return "CLV"; case Op::CMP: return "CMP";
+    case Op::CPX: return "CPX"; case Op::CPY: return "CPY";
+    case Op::DEC: return "DEC"; case Op::DEX: return "DEX";
+    case Op::DEY: return "DEY"; case Op::EOR: return "EOR";
+    case Op::INC: return "INC"; case Op::INX: return "INX";
+    case Op::INY: return "INY"; case Op::JMP: return "JMP";
+    case Op::JSR: return "JSR"; case Op::LDA: return "LDA";
+    case Op::LDX: return "LDX"; case Op::LDY: return "LDY";
+    case Op::LSR: return "LSR"; case Op::NOP: return "NOP";
+    case Op::ORA: return "ORA"; case Op::PHA: return "PHA";
+    case Op::PHP: return "PHP"; case Op::PLA: return "PLA";
+    case Op::PLP: return "PLP"; case Op::ROL: return "ROL";
+    case Op::ROR: return "ROR"; case Op::RTI: return "RTI";
+    case Op::RTS: return "RTS"; case Op::SBC: return "SBC";
+    case Op::SEC: return "SEC"; case Op::SED: return "SED";
+    case Op::SEI: return "SEI"; case Op::STA: return "STA";
+    case Op::STX: return "STX"; case Op::STY: return "STY";
+    case Op::TAX: return "TAX"; case Op::TAY: return "TAY";
+    case Op::TSX: return "TSX"; case Op::TXA: return "TXA";
+    case Op::TXS: return "TXS"; case Op::TYA: return "TYA";
+    default: return "???";
+  }
+}
+
+std::string_view mode_name(Mode mode) noexcept {
+  switch (mode) {
+    case Mode::Implied: return "implied";
+    case Mode::Accumulator: return "accumulator";
+    case Mode::Immediate: return "immediate";
+    case Mode::ZeroPage: return "zero-page";
+    case Mode::ZeroPageX: return "zero-page-x";
+    case Mode::ZeroPageY: return "zero-page-y";
+    case Mode::Absolute: return "absolute";
+    case Mode::AbsoluteX: return "absolute-x";
+    case Mode::AbsoluteY: return "absolute-y";
+    case Mode::Indirect: return "indirect";
+    case Mode::IndexedIndirect: return "indexed-indirect";
+    case Mode::IndirectIndexed: return "indirect-indexed";
+    case Mode::Relative: return "relative";
+  }
+  return "unknown";
+}
+
+std::uint8_t mode_length(Mode mode) noexcept {
+  switch (mode) {
+    case Mode::Immediate: case Mode::ZeroPage: case Mode::ZeroPageX:
+    case Mode::ZeroPageY: case Mode::IndexedIndirect: case Mode::IndirectIndexed:
+    case Mode::Relative: return 2;
+    case Mode::Absolute: case Mode::AbsoluteX: case Mode::AbsoluteY:
+    case Mode::Indirect: return 3;
+    case Mode::Implied: case Mode::Accumulator: return 1;
+  }
+  return 1;
+}
+
 } // namespace
+
+
+CpuOpcodeInfo Cpu6507::describe_opcode(std::uint8_t opcode) noexcept {
+  const auto& instruction = instructions()[opcode];
+  if (instruction.op == Op::Invalid) {
+    return {"???","unknown",1,0,false,false,false,false,true,false,false};
+  }
+  const auto op = instruction.op;
+  const auto mode = instruction.mode;
+  return {
+      op_name(op),
+      mode_name(mode),
+      mode_length(mode),
+      instruction.cycles,
+      instruction.page_penalty,
+      true,
+      is_branch(op),
+      op == Op::JMP && mode == Mode::Absolute,
+      (op == Op::JMP && mode == Mode::Indirect) ||
+          op == Op::RTS || op == Op::RTI || op == Op::BRK,
+      op == Op::JSR,
+      op == Op::RTS || op == Op::RTI
+  };
+}
 
 std::uint8_t Cpu6507::read(CpuBus& bus, std::uint16_t address,
                            std::uint8_t offset) {
