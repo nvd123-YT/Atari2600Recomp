@@ -145,5 +145,6 @@ int main() {
   bus.memory[0x1200] = 0x02;
   const auto illegal = cpu.step(bus);
   assert(!illegal.supported && illegal.opcode == 0x02);
+  assert(illegal.instruction_address == 0xf200);
   return 0;
 }
