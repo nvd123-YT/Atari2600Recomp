@@ -1,43 +1,40 @@
 # Development status and release gates
 
-This file separates implemented code from the intended feature roadmap.
+## Implemented on main
 
-## Implemented in the current main branch
+- Cross-platform CMake targets for the GUI, headless CLI, shared core, and tests.
+- Raw 2 KiB / 4 KiB linear cartridge loading, reset-vector extraction, and SHA-256 identification.
+- CLI commands: help, info, validate, hash, and initial run command with frame and screenshot options.
+- GUI cartridge picker, Play/Pause, Reset, Step Frame, CPU register display, and arrow-key/Space/Z controller input.
+- Documented NMOS 6502 instruction interpreter used for the 6507, with instruction-relative bus events and cycle counter.
+- Initial 13-bit Atari memory decoder with RIOT 128-byte RAM, ports and timer registers.
+- Initial TIA beam/raster renderer, player/missile/playfield/ball register model, collision latches, joystick fire input and color output.
+- Synthetic end-to-end cartridge test that runs a frame and verifies that the framebuffer changes.
+- SHA-256 and selected CPU instruction tests.
 
-- GUI and headless CLI application targets share the same C++ core.
-- Raw 2 KiB and 4 KiB cartridge loading, size validation, reset-vector extraction, and SHA-256 identification.
-- CLI cartridge commands: help, info, validate, and hash.
-- GUI cartridge inspection, SHA-256 display, and copy-to-clipboard.
-- NMOS 6507 interpreter for the 151 documented 6502 instruction opcodes.
-- Decimal ADC/SBC, branch timing penalties, indexed page-cross handling, JMP-indirect page wrap, stack/control instructions, and a 13-bit external bus.
-- Instruction-relative bus read/write timestamps and begin/end instruction hooks.
-- Unit tests for SHA-256, cartridge loading, and selected CPU instruction/timing paths.
+## Known limitations
 
-## Not implemented yet
+- No audio synthesis or playback yet.
+- TIA colors are approximate; object copies, HMOVE, blanking, VSYNC, collision timing and other edge cases need reference validation.
+- RIOT ports/timer behavior is an initial implementation and needs hardware trace validation.
+- No NTSC/PAL auto-detection or PAL timing; current frame scheduler is fixed at 262 lines.
+- Undocumented opcodes are reported as unsupported; no bank-switched cartridge mappers.
+- No external 6502 functional suite or Stella differential test has been run against this implementation.
+- The GUI has keyboard joystick controls; SDL gamepad controller support is not wired up yet.
+- The run command executes the interpreter. Native code generation, standalone generated-game exporter, advanced debugger, save states, rewind and release packaging are not implemented.
 
-- Atari memory decoder / system bus.
-- TIA rendering, collisions, audio, and video timing.
-- RIOT 6532 RAM/timer/ports.
-- Joystick and console input integration.
-- An executable game loop in the GUI or CLI.
-- Undocumented 6502 opcode coverage.
-- Full external CPU functional suite and hardware-level trace validation.
-- Static code analysis, control-flow recovery, native recompilation, and runtime fallback.
-- Standalone game project export (directory/ZIP).
-- Debugger, breakpoints, watchpoints, save states, rewind, and other advanced UI features.
+## Game targets
 
-## Compatibility targets
+Oink!, Barnstorming, Pitfall!, and Yars' Revenge are test targets, not certified compatible. Oink! is a 4,096-byte user-supplied image and its SHA-256 is recorded in GAME_COMPATIBILITY.md. It has not yet passed an actual game session in this repository.
 
-Oink!, Barnstorming, Pitfall!, and Yars' Revenge remain targets only. The Oink! ROM is identified by its recorded size and SHA-256 but has not been executed. No title may be marked playable until it passes actual boot, input, graphics, audio, and sustained-gameplay testing.
+## Next validation sequence
 
-## Next implementation sequence
+1. Compile all platforms and pass synthetic core tests.
+2. Run the supplied Oink ROM and record first unsupported opcode, reset behavior, frame output, controller and audio limitations.
+3. Add undocumented instructions as demanded by the actual game ROMs and verify timing.
+4. Compare CPU traces, TIA frame output, and register timing against Stella.
+5. Validate Barnstorming, Pitfall!, and Yars' Revenge against their exact user-supplied ROM hashes and mapper types.
+6. Implement TIA audio and improve NTSC/PAL timing/object behavior.
+7. Add native basic-block recompilation and a self-contained game project exporter once the interpreter/runtime behavior is stable.
 
-1. Finish the 6507 execution contract and validate it against external functional tests.
-2. Add the 13-bit Atari address decoder, RIOT and TIA, with timestamped bus operations.
-3. Implement a deterministic NTSC video/audio frame loop and connect it to SDL.
-4. Run an original test cartridge end-to-end; then inspect the four target ROMs for mapper and undocumented-opcode requirements.
-5. Build static analysis and a native basic-block code generator that can safely fall back for dynamic or unsupported code.
-6. Export native game projects with all required runtime sources, CMake files, tests, manifest, notices, and user-owned GitHub Actions workflows.
-7. Expand the GUI/CLI around these working core capabilities, then package self-contained platform releases.
-
-No entry in the "not implemented yet" section should be exposed as a working control or marketed as complete.
+No game should be marked playable or verified solely because it loads, advances one frame, or produces a screenshot.
