@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <initializer_list>
 
 namespace {
 class TestBus final : public atari2600::CpuBus {
@@ -69,11 +70,10 @@ int main() {
 
   // An indexed read crossing a page consumes one extra cycle.
   cpu.set_state({.a=0,.x=1,.y=0,.sp=0xfd,.status=0x24,.pc=0xf100,.cycles=0});
-  bus.memory[0x1100] = 0xbd; // LDA $10FF,X
+  bus.memory[0x1100] = 0xbd; // LDA $11FF,X
   bus.memory[0x1101] = 0xff;
-  bus.memory[0x1102] = 0x10;
-  bus.memory[0x1100] = 0xbd;
-  bus.memory[0x1103] = 0x7a;
+  bus.memory[0x1102] = 0x11;
+  bus.memory[0x1200] = 0x7a;
   const auto indexed = cpu.step(bus);
   assert(indexed.supported && indexed.cycles == 5);
   assert(cpu.state().a == 0x7a);
