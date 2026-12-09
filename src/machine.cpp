@@ -26,6 +26,14 @@ struct Tia {
   std::array<std::uint8_t, 0x40> reg{};
   std::array<std::uint8_t, 8> collisions{};
   std::array<JoystickState, 2> joystick{};
+  std::array<std::uint8_t, 2> audio_state{0,0};
+  std::array<std::uint16_t, 2> audio_divider{};
+  std::array<std::uint8_t, 2> poly4{0x0f,0x0f};
+  std::array<std::uint8_t, 2> poly5{0x1f,0x1f};
+  std::uint32_t audio_clock_phase{};
+  std::uint64_t audio_sample_phase{};
+  float audio_dc_filter{};
+  std::vector<float> audio_samples;
   std::vector<std::uint32_t> pixels =
       std::vector<std::uint32_t>(static_cast<std::size_t>(Width * Height), 0xff000000U);
   std::array<int, 2> player_x{40, 112};
@@ -195,7 +203,73 @@ struct Tia {
     }
   }
 
+  void clock_audio_chip() {
+    for (unsigned channel = 0; channel < 2; ++channel) {
+      const unsigned control_register = 0x15U + channel;
+      const unsigned frequency_register = 0x17U + channel;
+      const auto control = static_cast<std::uint8_t>(reg[control_register] & 0x0fU);
+      const auto frequency = static_cast<std::uint16_t>((reg[frequency_register] & 0x1fU) + 1U);
+      if (++audio_divider[channel] < frequency) continue;
+      audio_divider[channel] = 0;
+
+      switch (control) {
+        case 0:
+          audio_state[channel] = 0;
+          break;
+        case 1: {
+          const auto feedback = static_cast<std::uint8_t>(
+              ((poly4[channel] >> 3U) ^ (poly4[channel] >> 2U)) & 1U);
+          poly4[channel] = static_cast<std::uint8_t>(
+              ((poly4[channel] << 1U) | feedback) & 0x0fU);
+          audio_state[channel] = static_cast<std::uint8_t>(poly4[channel] & 1U);
+          break;
+        }
+        case 2: case 3: case 5: case 6: {
+          const auto feedback = static_cast<std::uint8_t>(
+              ((poly5[channel] >> 4U) ^ (poly5[channel] >> 2U)) & 1U);
+          poly5[channel] = static_cast<std::uint8_t>(
+              ((poly5[channel] << 1U) | feedback) & 0x1fU);
+          if (control == 3) {
+            const auto poly4_feedback = static_cast<std::uint8_t>(
+                ((poly4[channel] >> 3U) ^ (poly4[channel] >> 2U)) & 1U);
+            poly4[channel] = static_cast<std::uint8_t>(
+                ((poly4[channel] << 1U) | poly4_feedback) & 0x0fU);
+            audio_state[channel] = static_cast<std::uint8_t>(
+                (poly5[channel] & 1U) && (poly4[channel] & 1U));
+          } else {
+            audio_state[channel] = static_cast<std::uint8_t>(poly5[channel] & 1U);
+          }
+          break;
+        }
+        case 4: case 7:
+          audio_state[channel] ^= 1U;
+          break;
+        default:
+          audio_state[channel] ^= 1U;
+          break;
+      }
+    }
+  }
+
+  void tick_audio_sample() {
+    const float left = static_cast<float>(audio_state[0] * (reg[0x19] & 0x0fU));
+    const float right = static_cast<float>(audio_state[1] * (reg[0x1a] & 0x0fU));
+    const float raw = (left + right) / 30.0F;
+    // Approximate the console's AC-coupled output to avoid a DC speaker offset.
+    audio_dc_filter += 0.003F * (raw - audio_dc_filter);
+    audio_samples.push_back(std::clamp((raw - audio_dc_filter) * 2.5F,-1.0F,1.0F));
+  }
+
   void tick_cpu_cycle() {
+    if (++audio_clock_phase >= 38U) {
+      audio_clock_phase = 0;
+      clock_audio_chip();
+    }
+    audio_sample_phase += 48000U;
+    if (audio_sample_phase >= 1193182U) {
+      audio_sample_phase -= 1193182U;
+      tick_audio_sample();
+    }
     tick_color_clock();
     tick_color_clock();
     tick_color_clock();
@@ -209,6 +283,14 @@ struct Tia {
     frames = 0;
     wsync_pending = false;
     hmove_blank_lines = 0;
+    audio_state = {0,0};
+    audio_divider = {0,0};
+    poly4 = {0x0f,0x0f};
+    poly5 = {0x1f,0x1f};
+    audio_clock_phase = 0;
+    audio_sample_phase = 0;
+    audio_dc_filter = 0.0F;
+    audio_samples.clear();
     player_x = {40,112};
     missile_x = {40,112};
     ball_x = 80;
@@ -277,6 +359,8 @@ struct Riot {
   std::array<std::uint8_t,128> ram{};
   std::uint8_t swcha{0xff};
   std::uint8_t swchb{0xff};
+  std::uint8_t swcha_input{0xff};
+  std::uint8_t swchb_input{0xff};
   std::uint8_t swacnt{};
   std::uint8_t swbcnt{};
   std::uint8_t timer{};
@@ -288,6 +372,8 @@ struct Riot {
     ram.fill(0);
     swcha = 0xff;
     swchb = 0xff;
+    swcha_input = 0xff;
+    swchb_input = 0xff;
     swacnt = 0;
     swbcnt = 0;
     timer = 0;
@@ -316,9 +402,11 @@ struct Riot {
 
   [[nodiscard]] std::uint8_t read(unsigned address) const {
     switch (address & 0x1fU) {
-      case 0x00: return swcha;
+      case 0x00: return static_cast<std::uint8_t>(
+          (swcha & swacnt) | (swcha_input & static_cast<std::uint8_t>(~swacnt)));
       case 0x01: return swacnt;
-      case 0x02: return swchb;
+      case 0x02: return static_cast<std::uint8_t>(
+          (swchb & swbcnt) | (swchb_input & static_cast<std::uint8_t>(~swbcnt)));
       case 0x03: return swbcnt;
       case 0x04: return timer;
       case 0x05: return underflow ? 0x80U : 0x00U;
@@ -402,8 +490,8 @@ struct AtariMachine::Impl {
     set(1,joystick[1].down);
     set(2,joystick[1].left);
     set(3,joystick[1].right);
-    riot.swcha = directions;
-    riot.swchb = switches;
+    riot.swcha_input = directions;
+    riot.swchb_input = switches;
     tia.joystick = joystick;
   }
 };
