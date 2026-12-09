@@ -1,5 +1,6 @@
 #include "atari2600/exporter.hpp"
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -14,6 +15,7 @@
 #include <map>
 #include <sstream>
 #include <system_error>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -140,9 +142,13 @@ std::filesystem::path find_resource_root() {
     candidates.push_back(directory/"../share/atari2600recomp");
     candidates.push_back(directory/"share/atari2600recomp");
   }
-  // Build-tree fallbacks are useful for developers, but never required by an install.
-  candidates.emplace_back(ATARI2600_DATA_DIR);
-  candidates.emplace_back(ATARI2600_SOURCE_DIR);
+  // Build-tree fallbacks are useful for developers, but the install smoke test
+  // can disable them to prove that a relocated package carries its own resources.
+  const char* require_relocatable=std::getenv("ATARI2600_REQUIRE_RELOCATABLE_RESOURCES");
+  if (require_relocatable==nullptr || std::string_view(require_relocatable)!="1") {
+    candidates.emplace_back(ATARI2600_DATA_DIR);
+    candidates.emplace_back(ATARI2600_SOURCE_DIR);
+  }
 
   for (const auto& candidate : candidates) {
     std::error_code ec;
