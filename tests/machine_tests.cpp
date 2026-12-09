@@ -49,5 +49,33 @@ int main() {
 
   std::string error;
   assert(machine.save_frame_ppm("atari2600-machine-test.ppm",error));
+
+  // A second ROM reads joystick-left from RIOT SWCHA and selects a visible
+  // background color only while the active-low joystick direction is pressed.
+  std::vector<std::uint8_t> input_rom(4096,0xea);
+  const std::uint8_t input_program[] = {
+      0xad,0x80,0x02,       // LDA SWCHA
+      0x29,0x40,            // AND #$40 (player 0 left)
+      0xd0,0x07,            // BNE no-left
+      0xa9,0x4e,0x85,0x09,  // pressed: bright background
+      0x4c,0x00,0xf0,       // JMP loop
+      0xa9,0x00,0x85,0x09,  // no-left: black background
+      0x4c,0x00,0xf0
+  };
+  std::copy(std::begin(input_program),std::end(input_program),input_rom.begin());
+  input_rom[4092] = 0x00;
+  input_rom[4093] = 0xf0;
+  const auto input_cart = atari2600::parse_cartridge(std::move(input_rom));
+  assert(input_cart);
+
+  atari2600::AtariMachine input_machine;
+  assert(input_machine.load(input_cart.cartridge));
+  input_machine.set_joystick(0,{.left=true});
+  const auto input_frame = input_machine.run_frame();
+  assert(input_frame.ok && input_frame.frame_advanced);
+  const auto input_pixels = input_machine.framebuffer();
+  const auto input_colored = std::count_if(input_pixels.begin(),input_pixels.end(),
+      [](std::uint32_t pixel) { return pixel != 0xff000000U; });
+  assert(input_colored > 1000);
   return 0;
 }
