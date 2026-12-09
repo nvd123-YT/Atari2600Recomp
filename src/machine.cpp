@@ -190,7 +190,6 @@ struct Tia {
       if (scanline >= Height) {
         scanline = 0;
         ++frames;
-        std::fill(pixels.begin(), pixels.end(), 0xff000000U);
       }
       if (hmove_blank_lines != 0) --hmove_blank_lines;
     }
