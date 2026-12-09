@@ -37,8 +37,9 @@ CartridgeResult load_cartridge(const std::filesystem::path& path) {
   std::ifstream input(path, std::ios::binary);
   if (!input) return {{}, "Could not open ROM: " + path.string()};
 
-  std::vector<std::uint8_t> bytes(
-      std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+  const std::istreambuf_iterator<char> first{input};
+  const std::istreambuf_iterator<char> last{};
+  std::vector<std::uint8_t> bytes(first, last);
   if (input.bad()) return {{}, "Failed while reading ROM: " + path.string()};
   return parse_cartridge(std::move(bytes), path);
 }
