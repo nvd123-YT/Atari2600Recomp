@@ -7,101 +7,340 @@
 #include <imgui_impl_sdlrenderer3.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace {
+constexpr std::size_t kKeyboardActionCount = 18;
+constexpr std::size_t kGamepadActionCount = 10;
+
+enum KeyAction : std::size_t {
+  P0Up, P0Down, P0Left, P0Right, P0Fire,
+  P1Up, P1Down, P1Left, P1Right, P1Fire,
+  Paddle0Down, Paddle0Up, Paddle1Down, Paddle1Up,
+  Paddle2Down, Paddle2Up, Paddle3Down, Paddle3Up
+};
+
+constexpr const char* kActionNames[kKeyboardActionCount] = {
+    "Joystick 1 Up","Joystick 1 Down","Joystick 1 Left","Joystick 1 Right","Joystick 1 Fire",
+    "Joystick 2 Up","Joystick 2 Down","Joystick 2 Left","Joystick 2 Right","Joystick 2 Fire",
+    "Paddle 1 Decrease","Paddle 1 Increase","Paddle 2 Decrease","Paddle 2 Increase",
+    "Paddle 3 Decrease","Paddle 3 Increase","Paddle 4 Decrease","Paddle 4 Increase"
+};
+
+constexpr SDL_Keycode kDefaultKeys[kKeyboardActionCount] = {
+    SDLK_UP,SDLK_DOWN,SDLK_LEFT,SDLK_RIGHT,SDLK_SPACE,
+    SDLK_w,SDLK_s,SDLK_a,SDLK_d,SDLK_f,
+    SDLK_j,SDLK_l,SDLK_i,SDLK_k,SDLK_KP_4,SDLK_KP_6,SDLK_KP_8,SDLK_KP_2
+};
+
+constexpr SDL_GamepadButton kDefaultButtons[kGamepadActionCount] = {
+    SDL_GAMEPAD_BUTTON_DPAD_UP,
+    SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+    SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+    SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+    SDL_GAMEPAD_BUTTON_SOUTH,
+    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_BACK,
+    SDL_GAMEPAD_BUTTON_START,
+    SDL_GAMEPAD_BUTTON_EAST
+};
+
+constexpr SDL_GamepadAxis kDefaultPaddleAxes[4] = {
+    SDL_GAMEPAD_AXIS_LEFTX,SDL_GAMEPAD_AXIS_LEFTY,
+    SDL_GAMEPAD_AXIS_RIGHTX,SDL_GAMEPAD_AXIS_RIGHTY
+};
+
 struct AppState {
   atari2600::AtariMachine machine;
   SDL_Gamepad* gamepad{};
   std::string error;
   std::string runtime_error;
+  std::filesystem::path controls_path;
+  std::array<SDL_Keycode,kKeyboardActionCount> keys{};
+  std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
+  std::array<SDL_GamepadAxis,4> paddle_axes{};
+  std::array<bool,kKeyboardActionCount> key_down{};
+  std::array<bool,kGamepadActionCount> button_down{};
+  std::array<Sint16,SDL_GAMEPAD_AXIS_COUNT> axis_values{};
+  std::array<std::uint8_t,4> paddle_values{128,128,128,128};
+  int capture_key_action{-1};
+  int capture_button_action{-1};
   bool loaded{false};
   bool playing{false};
-  atari2600::JoystickState joystick;
 };
 
 const SDL_DialogFileFilter kRomFilters[] = {
-    {"Atari 2600 ROMs", "a26;bin;rom;2k;4k"},
-    {"All files", "*"}
+    {"Atari 2600 ROMs","a26;bin;rom;2k;4k"},
+    {"All files","*"}
 };
 
-void update_joystick(AppState& state) {
-  state.machine.set_joystick(0,state.joystick);
+std::filesystem::path controls_file_path() {
+  char* base = SDL_GetPrefPath("nvd123-YT","Atari2600Recomp");
+  if (base == nullptr) return {};
+  std::filesystem::path path = std::filesystem::path(base) / "controls.ini";
+  SDL_free(base);
+  return path;
 }
 
-void set_gamepad_button(AppState& state, SDL_GamepadButton button, bool pressed) {
-  switch (button) {
-    case SDL_GAMEPAD_BUTTON_DPAD_UP: state.joystick.up = pressed; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: state.joystick.down = pressed; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: state.joystick.left = pressed; break;
-    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: state.joystick.right = pressed; break;
-    case SDL_GAMEPAD_BUTTON_SOUTH: state.joystick.fire = pressed; break;
-    default: return;
+void set_defaults(AppState& state) {
+  std::copy(std::begin(kDefaultKeys),std::end(kDefaultKeys),state.keys.begin());
+  std::copy(std::begin(kDefaultButtons),std::end(kDefaultButtons),state.buttons.begin());
+  std::copy(std::begin(kDefaultPaddleAxes),std::end(kDefaultPaddleAxes),state.paddle_axes.begin());
+}
+
+void save_controls(const AppState& state) {
+  if (state.controls_path.empty()) return;
+  std::error_code ec;
+  std::filesystem::create_directories(state.controls_path.parent_path(),ec);
+  std::ofstream output(state.controls_path,std::ios::trunc);
+  if (!output) return;
+  output << "# Atari 2600 Recomp controls; editable through the GUI.\n";
+  for (std::size_t i=0;i<state.keys.size();++i) {
+    output << "key_" << i << "=" << SDL_GetKeyName(state.keys[i]) << "\n";
   }
-  update_joystick(state);
+  for (std::size_t i=0;i<state.buttons.size();++i) {
+    output << "button_" << i << "=" << static_cast<int>(state.buttons[i]) << "\n";
+  }
+  for (std::size_t i=0;i<state.paddle_axes.size();++i) {
+    output << "axis_" << i << "=" << static_cast<int>(state.paddle_axes[i]) << "\n";
+  }
 }
 
-void queue_audio(SDL_AudioStream* stream, atari2600::AtariMachine& machine) {
-  auto samples = machine.take_audio_samples();
-  if (stream == nullptr || samples.empty()) return;
-  const auto bytes = static_cast<int>(samples.size() * sizeof(float));
+void load_controls(AppState& state) {
+  set_defaults(state);
+  state.controls_path = controls_file_path();
+  if (state.controls_path.empty()) return;
+  std::ifstream input(state.controls_path);
+  std::string line;
+  while (std::getline(input,line)) {
+    if (line.empty() || line[0]=='#') continue;
+    const auto separator=line.find('=');
+    if (separator==std::string::npos) continue;
+    const auto key=line.substr(0,separator);
+    const auto value=line.substr(separator+1);
+    try {
+      if (key.rfind("key_",0)==0) {
+        const auto index=static_cast<std::size_t>(std::stoul(key.substr(4)));
+        if (index<state.keys.size()) {
+          const auto parsed=SDL_GetKeyFromName(value.c_str());
+          if (parsed!=SDLK_UNKNOWN) state.keys[index]=parsed;
+        }
+      } else if (key.rfind("button_",0)==0) {
+        const auto index=static_cast<std::size_t>(std::stoul(key.substr(7)));
+        const auto parsed=std::stoi(value);
+        if (index<state.buttons.size() && parsed>=0 && parsed<SDL_GAMEPAD_BUTTON_COUNT) {
+          state.buttons[index]=static_cast<SDL_GamepadButton>(parsed);
+        }
+      } else if (key.rfind("axis_",0)==0) {
+        const auto index=static_cast<std::size_t>(std::stoul(key.substr(5)));
+        const auto parsed=std::stoi(value);
+        if (index<state.paddle_axes.size() && parsed>=0 && parsed<SDL_GAMEPAD_AXIS_COUNT) {
+          state.paddle_axes[index]=static_cast<SDL_GamepadAxis>(parsed);
+        }
+      }
+    } catch (...) {
+      // Ignore malformed preferences and keep the safe defaults.
+    }
+  }
+}
+
+const char* gamepad_button_name(SDL_GamepadButton button) {
+  switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "South";
+    case SDL_GAMEPAD_BUTTON_EAST: return "East";
+    case SDL_GAMEPAD_BUTTON_WEST: return "West";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "North";
+    case SDL_GAMEPAD_BUTTON_BACK: return "Back";
+    case SDL_GAMEPAD_BUTTON_START: return "Start";
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: return "L3";
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return "R3";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "L1";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "R1";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-pad Up";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-pad Down";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-pad Left";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-pad Right";
+    default: return "Unmapped";
+  }
+}
+
+const char* gamepad_axis_name(SDL_GamepadAxis axis) {
+  switch (axis) {
+    case SDL_GAMEPAD_AXIS_LEFTX: return "Left Stick X";
+    case SDL_GAMEPAD_AXIS_LEFTY: return "Left Stick Y";
+    case SDL_GAMEPAD_AXIS_RIGHTX: return "Right Stick X";
+    case SDL_GAMEPAD_AXIS_RIGHTY: return "Right Stick Y";
+    case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: return "Left Trigger";
+    case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: return "Right Trigger";
+    default: return "Unknown";
+  }
+}
+
+bool action_down(const AppState& state,std::size_t action) {
+  return state.key_down[action] ||
+      (action<state.button_down.size() && state.button_down[action]);
+}
+
+void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
+  const auto axis = [&state](SDL_GamepadAxis selected) -> Sint16 {
+    if (state.gamepad==nullptr) return 0;
+    return SDL_GetGamepadAxis(state.gamepad,selected);
+  };
+  const auto direction = [](Sint16 value,bool negative) {
+    return negative ? value < -12000 : value > 12000;
+  };
+
+  atari2600::JoystickState player0{
+      action_down(state,P0Up) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),true),
+      action_down(state,P0Down) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),false),
+      action_down(state,P0Left) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),true),
+      action_down(state,P0Right) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),false),
+      action_down(state,P0Fire)};
+  atari2600::JoystickState player1{
+      action_down(state,P1Up) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),true),
+      action_down(state,P1Down) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),false),
+      action_down(state,P1Left) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),true),
+      action_down(state,P1Right) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),false),
+      action_down(state,P1Fire)};
+  state.machine.set_joystick(0,player0);
+  state.machine.set_joystick(1,player1);
+  state.machine.set_paddle_fire(0,player0.fire);
+  state.machine.set_paddle_fire(1,player1.fire);
+
+  for (std::size_t i=0;i<state.paddle_values.size();++i) {
+    if (state.gamepad!=nullptr) {
+      const Sint16 raw=SDL_GetGamepadAxis(state.gamepad,state.paddle_axes[i]);
+      state.paddle_values[i]=static_cast<std::uint8_t>(
+          (static_cast<std::uint32_t>(static_cast<int>(raw)+32768)*255U)/65535U);
+    }
+    if (nudge_keyboard_paddles) {
+      const auto decrease=10U+i*2U;
+      const auto increase=decrease+1U;
+      if (state.key_down[decrease] != state.key_down[increase]) {
+        const int delta=state.key_down[increase] ? 4 : -4;
+        state.paddle_values[i]=static_cast<std::uint8_t>(
+            std::clamp(static_cast<int>(state.paddle_values[i])+delta,0,255));
+      }
+    }
+    state.machine.set_paddle(static_cast<unsigned>(i),state.paddle_values[i]);
+  }
+}
+
+void queue_audio(SDL_AudioStream* stream,atari2600::AtariMachine& machine) {
+  auto samples=machine.take_audio_samples();
+  if (stream==nullptr || samples.empty()) return;
+  const auto bytes=static_cast<int>(samples.size()*sizeof(float));
   if (!SDL_PutAudioStreamData(stream,samples.data(),bytes)) {
     SDL_Log("Could not queue TIA audio: %s",SDL_GetError());
   }
 }
 
-void SDLCALL on_file_selected(void* userdata, const char* const* files, int) {
-  auto& state = *static_cast<AppState*>(userdata);
-  if (files == nullptr) {
-    state.error = SDL_GetError();
-    return;
-  }
-  if (files[0] == nullptr) return;
-
-  const auto result = atari2600::load_cartridge(std::filesystem::path(files[0]));
+void SDLCALL on_file_selected(void* userdata,const char* const* files,int) {
+  auto& state=*static_cast<AppState*>(userdata);
+  if (files==nullptr) { state.error=SDL_GetError(); return; }
+  if (files[0]==nullptr) return;
+  const auto result=atari2600::load_cartridge(std::filesystem::path(files[0]));
   if (!result) {
-    state.error = result.error;
-    state.loaded = false;
-    state.playing = false;
+    state.error=result.error;
+    state.loaded=false;
+    state.playing=false;
     return;
   }
   if (!state.machine.load(result.cartridge)) {
-    state.error = std::string(state.machine.last_error());
-    state.loaded = false;
-    state.playing = false;
+    state.error=std::string(state.machine.last_error());
+    state.loaded=false;
+    state.playing=false;
     return;
   }
   state.error.clear();
   state.runtime_error.clear();
-  state.loaded = true;
-  state.playing = false;
+  state.loaded=true;
+  state.playing=false;
 }
+
+void draw_controls(AppState& state) {
+  if (!ImGui::CollapsingHeader("Controls & remapping",ImGuiTreeNodeFlags_DefaultOpen)) return;
+  ImGui::TextWrapped("Joystick games use digital directions/fire. Paddle games use analog axes or the keyboard paddle controls. Controller and keyboard bindings are saved locally.");
+  if (ImGui::Button("Restore defaults")) {
+    set_defaults(state);
+    state.key_down.fill(false);
+    state.button_down.fill(false);
+    state.paddle_values.fill(128);
+    save_controls(state);
+  }
+  ImGui::Separator();
+  ImGui::TextUnformatted("Keyboard bindings");
+  for (std::size_t i=0;i<state.keys.size();++i) {
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::TextUnformatted(kActionNames[i]);
+    ImGui::SameLine(220);
+    const auto* key_name=SDL_GetKeyName(state.keys[i]);
+    const std::string label=state.capture_key_action==static_cast<int>(i)
+        ? "Press any key..." : (key_name[0] ? key_name : "Unknown");
+    if (ImGui::Button(label.c_str(),ImVec2(170,0))) {
+      state.capture_key_action=static_cast<int>(i);
+      state.capture_button_action=-1;
+    }
+    ImGui::PopID();
+  }
+  ImGui::Separator();
+  ImGui::TextUnformatted("Gamepad buttons");
+  for (std::size_t i=0;i<state.buttons.size();++i) {
+    ImGui::PushID(static_cast<int>(100+i));
+    ImGui::TextUnformatted(kActionNames[i]);
+    ImGui::SameLine(220);
+    const std::string label=state.capture_button_action==static_cast<int>(i)
+        ? "Press a controller button..." : gamepad_button_name(state.buttons[i]);
+    if (ImGui::Button(label.c_str(),ImVec2(220,0))) {
+      state.capture_button_action=static_cast<int>(i);
+      state.capture_key_action=-1;
+    }
+    ImGui::PopID();
+  }
+  ImGui::Separator();
+  ImGui::TextUnformatted("Analog paddle axes");
+  const char* axes[]={"Left Stick X","Left Stick Y","Right Stick X","Right Stick Y",
+                      "Left Trigger","Right Trigger"};
+  for (std::size_t i=0;i<state.paddle_axes.size();++i) {
+    ImGui::PushID(static_cast<int>(200+i));
+    ImGui::Text("Paddle %zu",i+1);
+    ImGui::SameLine(220);
+    int selected=static_cast<int>(state.paddle_axes[i]);
+    if (ImGui::Combo("##axis",&selected,axes,SDL_GAMEPAD_AXIS_COUNT)) {
+      state.paddle_axes[i]=static_cast<SDL_GamepadAxis>(selected);
+      save_controls(state);
+    }
+    ImGui::PopID();
+  }
+  ImGui::TextDisabled("Defaults: arrows + Space for joystick 1; WASD + F for joystick 2; J/L, I/K and keypad controls for paddles. Left/right stick axes map to the four paddles.");
 }
+
+} // namespace
 
 int main() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) return 1;
 
-  SDL_Window* window = SDL_CreateWindow(
+  SDL_Window* window=SDL_CreateWindow(
       "Atari 2600 Recomp",1280,820,
       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-  if (window == nullptr) {
-    SDL_Quit();
-    return 1;
-  }
+  if (window==nullptr) { SDL_Quit(); return 1; }
 
-  SDL_Renderer* renderer = SDL_CreateRenderer(window,nullptr);
-  if (renderer == nullptr) {
+  SDL_Renderer* renderer=SDL_CreateRenderer(window,nullptr);
+  if (renderer==nullptr) {
     SDL_DestroyWindow(window);
     SDL_Quit();
     return 1;
   }
 
-  SDL_Texture* game_texture = SDL_CreateTexture(
+  SDL_Texture* game_texture=SDL_CreateTexture(
       renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,
       atari2600::AtariMachine::ScreenWidth,atari2600::AtariMachine::NtscHeight);
-  if (game_texture == nullptr) {
+  if (game_texture==nullptr) {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -109,13 +348,10 @@ int main() {
   }
 
   const SDL_AudioSpec audio_spec{SDL_AUDIO_F32,1,48000};
-  SDL_AudioStream* audio_stream = SDL_OpenAudioDeviceStream(
+  SDL_AudioStream* audio_stream=SDL_OpenAudioDeviceStream(
       SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&audio_spec,nullptr,nullptr);
-  if (audio_stream != nullptr) {
-    SDL_ResumeAudioStreamDevice(audio_stream);
-  } else {
-    SDL_Log("TIA audio output unavailable: %s",SDL_GetError());
-  }
+  if (audio_stream!=nullptr) SDL_ResumeAudioStreamDevice(audio_stream);
+  else SDL_Log("TIA audio output unavailable: %s",SDL_GetError());
 
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
@@ -124,7 +360,7 @@ int main() {
   if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
     ImGui::DestroyContext();
-    if (audio_stream != nullptr) SDL_DestroyAudioStream(audio_stream);
+    if (audio_stream!=nullptr) SDL_DestroyAudioStream(audio_stream);
     SDL_DestroyTexture(game_texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
@@ -133,75 +369,86 @@ int main() {
   }
 
   AppState state;
-  int gamepad_count = 0;
-  SDL_JoystickID* gamepad_ids = SDL_GetGamepads(&gamepad_count);
-  if (gamepad_ids != nullptr && gamepad_count > 0) {
-    state.gamepad = SDL_OpenGamepad(gamepad_ids[0]);
-  }
+  load_controls(state);
+  int gamepad_count=0;
+  SDL_JoystickID* gamepad_ids=SDL_GetGamepads(&gamepad_count);
+  if (gamepad_ids!=nullptr && gamepad_count>0) state.gamepad=SDL_OpenGamepad(gamepad_ids[0]);
   SDL_free(gamepad_ids);
 
-  bool running = true;
-  bool request_frame_step = false;
-  Uint64 next_frame_deadline = SDL_GetTicksNS();
-  constexpr Uint64 frame_period_ns = 1000000000ULL / 60ULL;
+  bool running=true;
+  bool request_frame_step=false;
+  Uint64 next_frame_deadline=SDL_GetTicksNS();
+  constexpr Uint64 frame_period_ns=1000000000ULL/60ULL;
 
   while (running) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       ImGui_ImplSDL3_ProcessEvent(&event);
-      if (event.type == SDL_EVENT_QUIT) running = false;
+      if (event.type==SDL_EVENT_QUIT) running=false;
 
-      if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
-        const bool pressed = event.type == SDL_EVENT_KEY_DOWN;
-        switch (event.key.key) {
-          case SDLK_UP: state.joystick.up = pressed; update_joystick(state); break;
-          case SDLK_DOWN: state.joystick.down = pressed; update_joystick(state); break;
-          case SDLK_LEFT: state.joystick.left = pressed; update_joystick(state); break;
-          case SDLK_RIGHT: state.joystick.right = pressed; update_joystick(state); break;
-          case SDLK_SPACE: case SDLK_Z: state.joystick.fire = pressed; update_joystick(state); break;
-          default: break;
+      if (event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) {
+        const bool pressed=event.type==SDL_EVENT_KEY_DOWN;
+        if (pressed && !event.key.repeat && state.capture_key_action>=0) {
+          state.keys[static_cast<std::size_t>(state.capture_key_action)]=event.key.key;
+          state.capture_key_action=-1;
+          state.key_down.fill(false);
+          save_controls(state);
+        } else if (!event.key.repeat || !pressed) {
+          for (std::size_t i=0;i<state.keys.size();++i) {
+            if (state.keys[i]==event.key.key) state.key_down[i]=pressed;
+          }
         }
       }
 
-      if (event.type == SDL_EVENT_GAMEPAD_ADDED && state.gamepad == nullptr) {
-        state.gamepad = SDL_OpenGamepad(event.gdevice.which);
-      } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED && state.gamepad != nullptr &&
-                 SDL_GetGamepadID(state.gamepad) == event.gdevice.which) {
+      if (event.type==SDL_EVENT_GAMEPAD_ADDED && state.gamepad==nullptr) {
+        state.gamepad=SDL_OpenGamepad(event.gdevice.which);
+      } else if (event.type==SDL_EVENT_GAMEPAD_REMOVED && state.gamepad!=nullptr &&
+                 SDL_GetGamepadID(state.gamepad)==event.gdevice.which) {
         SDL_CloseGamepad(state.gamepad);
-        state.gamepad = nullptr;
-        state.joystick = {};
-        update_joystick(state);
-      } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
-                 event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
-        set_gamepad_button(state,static_cast<SDL_GamepadButton>(event.gbutton.button),
-                           event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+        state.gamepad=nullptr;
+        state.button_down.fill(false);
+        state.axis_values.fill(0);
+      } else if (event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                 event.type==SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        const bool pressed=event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        const auto button=static_cast<SDL_GamepadButton>(event.gbutton.button);
+        if (pressed && state.capture_button_action>=0) {
+          state.buttons[static_cast<std::size_t>(state.capture_button_action)]=button;
+          state.capture_button_action=-1;
+          state.button_down.fill(false);
+          save_controls(state);
+        } else {
+          for (std::size_t i=0;i<state.buttons.size();++i) {
+            if (state.buttons[i]==button) state.button_down[i]=pressed;
+          }
+        }
+      } else if (event.type==SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        const auto axis=static_cast<SDL_GamepadAxis>(event.gaxis.axis);
+        if (axis>=0 && axis<SDL_GAMEPAD_AXIS_COUNT) {
+          state.axis_values[static_cast<std::size_t>(axis)]=event.gaxis.value;
+        }
       }
     }
 
-    const Uint64 now = SDL_GetTicksNS();
-    if (state.loaded && state.playing && now >= next_frame_deadline) {
-      const auto run = state.machine.run_frame();
+    const Uint64 now=SDL_GetTicksNS();
+    if (state.loaded && state.playing && now>=next_frame_deadline) {
+      refresh_controller_inputs(state,true);
+      const auto run=state.machine.run_frame();
       queue_audio(audio_stream,state.machine);
-      if (!run.ok) {
-        state.runtime_error = run.error;
-        state.playing = false;
-      }
-      next_frame_deadline = now + frame_period_ns;
+      if (!run.ok) { state.runtime_error=run.error; state.playing=false; }
+      next_frame_deadline=now+frame_period_ns;
     } else if (state.loaded && request_frame_step) {
-      const auto run = state.machine.run_frame();
+      refresh_controller_inputs(state,true);
+      const auto run=state.machine.run_frame();
       queue_audio(audio_stream,state.machine);
-      if (!run.ok) {
-        state.runtime_error = run.error;
-        state.playing = false;
-      }
-      request_frame_step = false;
+      if (!run.ok) { state.runtime_error=run.error; state.playing=false; }
+      request_frame_step=false;
     }
 
     if (state.loaded) {
-      const auto pixels = state.machine.framebuffer();
+      const auto pixels=state.machine.framebuffer();
       SDL_UpdateTexture(game_texture,nullptr,pixels.data(),
-                        atari2600::AtariMachine::ScreenWidth *
-                        static_cast<int>(sizeof(std::uint32_t)));
+          atari2600::AtariMachine::ScreenWidth*static_cast<int>(sizeof(std::uint32_t)));
     }
 
     ImGui_ImplSDL3_NewFrame();
@@ -211,12 +458,12 @@ int main() {
     ImGui::SetNextWindowPos(ImVec2(0,0));
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
     ImGui::Begin("Atari 2600 Recomp",nullptr,
-                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
 
     ImGui::TextUnformatted("ATARI 2600 RECOMP");
     ImGui::SameLine();
-    ImGui::TextDisabled("Interpreter-based hardware test runtime");
+    ImGui::TextDisabled("Interpreter-based game testing runtime");
     ImGui::Separator();
 
     if (ImGui::Button("Open ROM...",ImVec2(130,32))) {
@@ -225,57 +472,50 @@ int main() {
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.loaded);
     if (ImGui::Button(state.playing ? "Pause" : "Play",ImVec2(90,32))) {
-      state.playing = !state.playing;
-      next_frame_deadline = SDL_GetTicksNS();
+      state.playing=!state.playing;
+      next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
     if (ImGui::Button("Reset",ImVec2(90,32))) {
       state.machine.reset();
       state.runtime_error.clear();
-      next_frame_deadline = SDL_GetTicksNS();
+      next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
     if (ImGui::Button("Step Frame",ImVec2(110,32))) {
-      request_frame_step = true;
-      state.playing = false;
+      request_frame_step=true;
+      state.playing=false;
     }
     ImGui::EndDisabled();
 
-    if (!state.error.empty()) {
-      ImGui::TextColored(ImVec4(1.0F,0.35F,0.30F,1.0F),"%s",state.error.c_str());
-    }
-    if (!state.runtime_error.empty()) {
-      ImGui::TextColored(ImVec4(1.0F,0.55F,0.25F,1.0F),"%s",state.runtime_error.c_str());
-    }
+    if (!state.error.empty()) ImGui::TextColored(ImVec4(1,0.35F,0.30F,1),"%s",state.error.c_str());
+    if (!state.runtime_error.empty()) ImGui::TextColored(ImVec4(1,0.55F,0.25F,1),"%s",state.runtime_error.c_str());
 
+    draw_controls(state);
     ImGui::Separator();
     ImGui::BeginChild("RuntimeLayout",ImVec2(0,0),false);
     ImGui::BeginChild("GameViewport",ImVec2(0,0),true);
     if (state.loaded) {
-      const auto available = ImGui::GetContentRegionAvail();
-      const float aspect = static_cast<float>(atari2600::AtariMachine::ScreenWidth) /
-                           static_cast<float>(atari2600::AtariMachine::NtscHeight);
-      const float height = std::max(1.0F,std::min(available.y,available.x / aspect));
-      const float width = height * aspect;
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0F,(available.x-width)*0.5F));
+      const auto available=ImGui::GetContentRegionAvail();
+      const float aspect=static_cast<float>(atari2600::AtariMachine::ScreenWidth)/
+                         static_cast<float>(atari2600::AtariMachine::NtscHeight);
+      const float height=std::max(1.0F,std::min(available.y,available.x/aspect));
+      const float width=height*aspect;
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.0F,(available.x-width)*0.5F));
       ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height));
 
       ImGui::Separator();
-      const auto& cart = state.machine.cartridge();
-      const auto& cpu = state.machine.cpu_state();
+      const auto& cart=state.machine.cartridge();
+      const auto& cpu=state.machine.cpu_state();
       ImGui::Text("ROM: %s | %zu bytes | frame %llu",
-                  cart.source.filename().string().c_str(),cart.size(),
-                  static_cast<unsigned long long>(state.machine.frame_count()));
+          cart.source.filename().string().c_str(),cart.size(),
+          static_cast<unsigned long long>(state.machine.frame_count()));
       ImGui::Text("CPU  PC=$%04X  A=$%02X  X=$%02X  Y=$%02X  SP=$%02X  P=$%02X  cycles=%llu",
-                  cpu.pc,cpu.a,cpu.x,cpu.y,cpu.sp,cpu.status,
-                  static_cast<unsigned long long>(cpu.cycles));
-      ImGui::TextDisabled("Keyboard: arrows + Space/Z. Gamepad: D-pad + South button.");
+          cpu.pc,cpu.a,cpu.x,cpu.y,cpu.sp,cpu.status,
+          static_cast<unsigned long long>(cpu.cycles));
+      ImGui::TextDisabled("Joystick: digital directions/fire. Paddle: four analog axes or keyboard adjustment.");
     } else {
-      ImGui::TextWrapped("Open a legally obtained 2 KiB or 4 KiB linear cartridge. "
-                         "The shared CPU/system bus/TIA runtime executes frame-by-frame. "
-                         "This is an early test runtime: audio is approximate, some TIA edge "
-                         "cases and undocumented opcodes are incomplete, and bank switching "
-                         "is not supported.");
+      ImGui::TextWrapped("Open a legally obtained 2 KiB or 4 KiB linear cartridge. Joystick games use the digital port inputs; paddle games use the TIA capacitor-charge inputs. Audio and video are still approximate, undocumented opcodes and bank switching are incomplete.");
       ImGui::Spacing();
       ImGui::TextUnformatted("Initial compatibility targets");
       ImGui::BulletText("Oink!");
@@ -295,11 +535,12 @@ int main() {
     SDL_Delay(1);
   }
 
-  if (state.gamepad != nullptr) SDL_CloseGamepad(state.gamepad);
+  save_controls(state);
+  if (state.gamepad!=nullptr) SDL_CloseGamepad(state.gamepad);
   ImGui_ImplSDLRenderer3_Shutdown();
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
-  if (audio_stream != nullptr) SDL_DestroyAudioStream(audio_stream);
+  if (audio_stream!=nullptr) SDL_DestroyAudioStream(audio_stream);
   SDL_DestroyTexture(game_texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
