@@ -240,6 +240,7 @@ void Cpu6507::set_state(CpuState state) noexcept {
 
 void Cpu6507::reset(CpuBus& bus) {
   state_ = {};
+  bus.begin_instruction(0);
   state_.sp = 0xfd;
   state_.status = static_cast<std::uint8_t>(InterruptDisable | Unused);
   // Reset performs seven bus cycles; the final two fetch the reset vector.
@@ -250,6 +251,7 @@ void Cpu6507::reset(CpuBus& bus) {
   const auto high = read(bus, 0xfffd, 6);
   state_.pc = static_cast<std::uint16_t>(low | (static_cast<std::uint16_t>(high) << 8U));
   state_.cycles = 7;
+  bus.end_instruction(7);
 }
 
 void Cpu6507::adc(std::uint8_t value) noexcept {
@@ -304,9 +306,16 @@ void Cpu6507::sbc(std::uint8_t value) noexcept {
 }
 
 CpuStepResult Cpu6507::step(CpuBus& bus) {
+  bus.begin_instruction(state_.cycles);
   const auto opcode = fetch(bus, 0);
+  const auto finish = [this, &bus, opcode](std::uint8_t cycles,
+                                           bool supported = true) {
+    state_.cycles += cycles;
+    bus.end_instruction(cycles);
+    return CpuStepResult{opcode, cycles, supported};
+  };
   const auto instruction = instructions()[opcode];
-  if (instruction.op == Op::Invalid) return {opcode, 0, false};
+  if (instruction.op == Op::Invalid) return finish(0, false);
 
   const auto op = instruction.op;
   const auto mode = instruction.mode;
@@ -320,8 +329,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
     const auto low = read(bus, 0xfffe, 5);
     const auto high = read(bus, 0xffff, 6);
     state_.pc = static_cast<std::uint16_t>(low | (static_cast<std::uint16_t>(high) << 8U));
-    state_.cycles += instruction.cycles;
-    return {opcode, instruction.cycles, true};
+    return finish(instruction.cycles);
   }
 
   if (op == Op::JSR) {
@@ -403,8 +411,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
         ++used;
       }
     }
-    state_.cycles += used;
-    return {opcode, used, true};
+    return finish(used);
   }
 
   if (mode == Mode::Implied || mode == Mode::Accumulator) {
@@ -454,10 +461,9 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
         }
         state_.a = value; set_nz(state_.a); break;
       case Op::NOP: break;
-      default: return {opcode,0,false};
+      default: return finish(0, false);
     }
-    state_.cycles += instruction.cycles;
-    return {opcode,instruction.cycles,true};
+    return finish(instruction.cycles);
   }
 
   // Resolve the effective address and bus timing for memory operations.
@@ -526,10 +532,13 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
       if (instruction.page_penalty && ea.page_crossed) ++used;
       break;
     }
-    default: return {opcode,0,false};
+    default: return finish(0, false);
   }
 
-  std::uint8_t value = ea.immediate ? ea.value : read(bus,ea.address,ea.data_cycle);
+  std::uint8_t value = ea.value;
+  if (!ea.immediate && access != Access::Write) {
+    value = read(bus,ea.address,ea.data_cycle);
+  }
 
   const auto compare = [this](std::uint8_t reg, std::uint8_t operand) {
     const auto result = static_cast<std::uint8_t>(reg - operand);
@@ -583,8 +592,7 @@ CpuStepResult Cpu6507::step(CpuBus& bus) {
     default: return {opcode,0,false};
   }
 
-  state_.cycles += used;
-  return {opcode,used,true};
+  return finish(used);
 }
 
 } // namespace atari2600
