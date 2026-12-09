@@ -2,15 +2,22 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <utility>
-#include <vector>
 
 int main() {
   std::vector<std::uint8_t> rom(4096,0xea);
-  // LDA #$4E ; STA COLUBK ; JMP $F000
-  const std::uint8_t program[] = {0xa9,0x4e,0x85,0x09,0x4c,0x00,0xf0};
+  // Configure a tone on TIA channel 0, then set the playfield background.
+  // The loop is long-lived and should keep producing CPU/TIA clocks.
+  const std::uint8_t program[] = {
+      0xa9,0x0f,0x85,0x19,  // LDA #$0F ; STA AUDV0
+      0xa9,0x04,0x85,0x15,  // LDA #$04 ; STA AUDC0 (tone)
+      0xa9,0x00,0x85,0x17,  // LDA #$00 ; STA AUDF0
+      0xa9,0x4e,0x85,0x09,  // LDA #$4E ; STA COLUBK
+      0x4c,0x00,0xf0         // JMP $F000
+  };
   std::copy(std::begin(program),std::end(program),rom.begin());
   rom[4092] = 0x00;
   rom[4093] = 0xf0;
@@ -33,6 +40,12 @@ int main() {
   const auto colored = std::count_if(frame.begin(),frame.end(),
       [](std::uint32_t pixel) { return pixel != 0xff000000U; });
   assert(colored > 1000);
+
+  const auto audio = machine.take_audio_samples();
+  assert(audio.size() >= 780 && audio.size() <= 820);
+  const auto audible = std::count_if(audio.begin(),audio.end(),
+      [](float sample) { return std::fabs(sample) > 0.01F; });
+  assert(audible > 100);
 
   std::string error;
   assert(machine.save_frame_ppm("atari2600-machine-test.ppm",error));
