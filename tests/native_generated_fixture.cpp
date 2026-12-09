@@ -57,6 +57,6 @@ void instantiate_native_opcode_templates() {
   TemplateCompileBus bus;
   atari2600::CpuState state{};
   state.sp=0xfd;
-  state.status=atari2600::Cpu6507::Unused;
+  state.status=atari2600::CpuFlags::Unused;
   instantiate_all(state,bus,std::make_index_sequence<256>{});
 }
