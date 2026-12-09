@@ -18,15 +18,20 @@
 
 namespace {
 
-constexpr std::size_t kActionCount=10;
+constexpr std::size_t kActionCount=18;
+constexpr std::size_t kGamepadActionCount=10;
 constexpr const char* kActionNames[kActionCount]={
   "Joystick 1 Up","Joystick 1 Down","Joystick 1 Left","Joystick 1 Right","Joystick 1 Fire",
-  "Joystick 2 Up","Joystick 2 Down","Joystick 2 Left","Joystick 2 Right","Joystick 2 Fire"
+  "Joystick 2 Up","Joystick 2 Down","Joystick 2 Left","Joystick 2 Right","Joystick 2 Fire",
+  "Paddle 1 Decrease","Paddle 1 Increase","Paddle 2 Decrease","Paddle 2 Increase",
+  "Paddle 3 Decrease","Paddle 3 Increase","Paddle 4 Decrease","Paddle 4 Increase"
 };
 
 constexpr SDL_Scancode kDefaultKeys[kActionCount]={
   SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_SPACE,
-  SDL_SCANCODE_W,SDL_SCANCODE_S,SDL_SCANCODE_A,SDL_SCANCODE_D,SDL_SCANCODE_F
+  SDL_SCANCODE_W,SDL_SCANCODE_S,SDL_SCANCODE_A,SDL_SCANCODE_D,SDL_SCANCODE_F,
+  SDL_SCANCODE_J,SDL_SCANCODE_L,SDL_SCANCODE_I,SDL_SCANCODE_K,
+  SDL_SCANCODE_KP_4,SDL_SCANCODE_KP_6,SDL_SCANCODE_KP_8,SDL_SCANCODE_KP_2
 };
 
 constexpr SDL_GamepadButton kDefaultButtons[kActionCount]={
@@ -50,19 +55,20 @@ struct Settings {
   bool muted{false};
   float volume{0.8F};
   std::array<SDL_Scancode,kActionCount> keys{};
-  std::array<SDL_GamepadButton,kActionCount> buttons{};
+  std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
   std::array<SDL_GamepadAxis,4> paddle_axes{};
 };
 
 struct AppState {
   std::unique_ptr<recomp::Game> game;
+  SDL_Window* window{};
   SDL_Gamepad* gamepad{};
   SDL_Texture* texture{};
   std::uint32_t texture_width{};
   std::uint32_t texture_height{};
   Settings settings;
   std::array<bool,kActionCount> key_down{};
-  std::array<bool,kActionCount> button_down{};
+  std::array<bool,kGamepadActionCount> button_down{};
   std::array<std::uint8_t,4> paddle_values{128,128,128,128};
   int capture_key{-1};
   int capture_button{-1};
@@ -192,7 +198,7 @@ std::uint8_t axis_to_paddle(Sint16 value,SDL_GamepadAxis axis) {
 }
 
 bool action_down(const AppState& state,std::size_t i) {
-  return state.key_down[i] || state.button_down[i];
+  return state.key_down[i] || (i<state.button_down.size() && state.button_down[i]);
 }
 
 recomp::InputState make_input(AppState& state) {
@@ -228,15 +234,14 @@ recomp::InputState make_input(AppState& state) {
       const auto selected=state.settings.paddle_axes[i];
       state.paddle_values[i]=axis_to_paddle(axis(selected),selected);
     }
-  } else {
-    constexpr SDL_Scancode decrease[4]={
-      SDL_SCANCODE_J,SDL_SCANCODE_I,SDL_SCANCODE_KP_4,SDL_SCANCODE_KP_8};
-    constexpr SDL_Scancode increase[4]={
-      SDL_SCANCODE_L,SDL_SCANCODE_K,SDL_SCANCODE_KP_6,SDL_SCANCODE_KP_2};
-    for (std::size_t i=0;i<4;++i) {
-      if (keys[decrease[i]] && state.paddle_values[i]>0) --state.paddle_values[i];
-      if (keys[increase[i]] && state.paddle_values[i]<255) ++state.paddle_values[i];
-    }
+  }
+  for (std::size_t i=0;i<4;++i) {
+    const auto decrease=10U+i*2U;
+    const auto increase=decrease+1U;
+    if (state.key_down[decrease] && !state.key_down[increase] && state.paddle_values[i]>0)
+      --state.paddle_values[i];
+    if (state.key_down[increase] && !state.key_down[decrease] && state.paddle_values[i]<255)
+      ++state.paddle_values[i];
   }
   input.paddles=state.paddle_values;
   input.paddle_fire={p0.fire,p1.fire};
@@ -254,13 +259,16 @@ void draw_options(AppState& state) {
     return;
   }
 
-  if (ImGui::CollapsingHeader("Display",&ImGuiTreeNodeFlags_DefaultOpen)) {
-    if (ImGui::Checkbox("Integer scaling", &state.settings.integer_scale)) save_settings(state);
-    if (ImGui::Checkbox("Smooth pixel filtering", &state.settings.linear_filter)) save_settings(state);
-    if (ImGui::Checkbox("Scanline overlay", &state.settings.scanlines)) save_settings(state);
-    if (ImGui::Checkbox("Fullscreen", &state.settings.fullscreen)) {
-      SDL_SetWindowFullscreen(SDL_GetKeyboardFocus() ? SDL_GetKeyboardFocus() : nullptr,
-                              state.settings.fullscreen);
+  if (ImGui::CollapsingHeader("Display",ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) save_settings(state);
+    if (ImGui::Checkbox("Smooth pixel filtering",&state.settings.linear_filter)) {
+      if (state.texture) SDL_SetTextureScaleMode(
+          state.texture,state.settings.linear_filter?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
+      save_settings(state);
+    }
+    if (ImGui::Checkbox("Scanline overlay",&state.settings.scanlines)) save_settings(state);
+    if (ImGui::Checkbox("Fullscreen",&state.settings.fullscreen)) {
+      SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
       save_settings(state);
     }
   }
@@ -316,7 +324,7 @@ void draw_options(AppState& state) {
   }
 
   if (ImGui::CollapsingHeader("Game actions")) {
-    if (ImGui::Button("Reset game")) state.game->reset();
+    if (ImGui::Button("Reset game")) { state.game->reset(); state.runtime_error.clear(); state.paused=false; }
     ImGui::SameLine();
     if (ImGui::Button(state.paused ? "Resume" : "Pause")) state.paused=!state.paused;
     ImGui::SameLine();
@@ -381,8 +389,9 @@ int main() {
 
   AppState state;
   state.game=std::move(game);
+  state.window=window;
   load_settings(state);
-  bool fullscreen=false;
+  if (state.settings.fullscreen) SDL_SetWindowFullscreen(window,true);
   int count=0;
   SDL_JoystickID* ids=SDL_GetGamepads(&count);
   if (ids && count>0) state.gamepad=SDL_OpenGamepad(ids[0]);
@@ -403,7 +412,7 @@ int main() {
           save_settings(state);
         } else {
           if (event.key.key==SDLK_ESCAPE) state.options_open=!state.options_open;
-          if (event.key.key==SDLK_F2) state.game->reset();
+          if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; }
           if (event.key.key==SDLK_F11) {
             state.settings.fullscreen=!state.settings.fullscreen;
             SDL_SetWindowFullscreen(window,state.settings.fullscreen);
