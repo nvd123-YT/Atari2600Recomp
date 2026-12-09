@@ -26,7 +26,8 @@ The headless CLI exposes cartridge inspection, static reachable-code analysis an
 ## Native code generation and export
 
 - **Implemented front end:** static reachable-code disassembly, direct branch/call discovery, basic-block grouping, dynamic-exit diagnostics and JSON analysis reports.
-- **Still required:** intermediate representation, native C++ block translation, on-demand native compilation for unresolved dynamic paths, source maps and native dispatch.
+- **Implemented first pass:** C++ generation for statically discovered blocks, a PC-based native block dispatcher, and compile-time-specialized native instruction functions.
+- **Still required:** a stable cycle-aware intermediate representation, on-demand native compilation for unresolved dynamic paths, source maps, full game launcher export and native-vs-reference differential tests.
 - Standalone native game projects with runtime sources, reports, tests, source maps and user-owned GitHub Actions.
 - A copied lightweight launcher source tree under `templates/launcher/`, with an SDL3 window, native game adapter API, keyboard and gamepad joystick/paddle input, reset/fullscreen shortcuts, and audio output.
 - The actual native block code generator and directory/ZIP exporter remain unimplemented; no placeholder export is presented as a successful recompile.

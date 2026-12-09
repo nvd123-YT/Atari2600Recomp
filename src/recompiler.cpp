@@ -339,6 +339,14 @@ NativeCompileResult NativeRecompiler::generate_cpp(
          << "} // namespace " << name_space << "\n";
 
   result.source=output.str();
+  std::ostringstream header;
+  header << "#pragma once\n"
+         << "#include <cstddef>\n"
+         << "namespace atari2600 { class AtariMachine; }\n"
+         << "namespace " << name_space << " {\n"
+         << "std::size_t execute_native_block(atari2600::AtariMachine& machine);\n"
+         << "} // namespace " << name_space << "\n";
+  result.header_source=header.str();
   result.native_block_count=block_count;
   result.native_instruction_count=instruction_count;
   result.dynamic_exit_count=analysis.dynamic_exit_count;

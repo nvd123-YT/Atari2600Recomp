@@ -40,6 +40,7 @@ struct RomAnalysis;
 struct NativeCompileResult {
   bool success{false};
   std::string source;
+  std::string header_source;
   std::string error;
   std::size_t native_block_count{};
   std::size_t native_instruction_count{};

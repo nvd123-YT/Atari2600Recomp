@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iomanip>
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -102,17 +103,31 @@ int recompile_rom(int argc,char** argv) {
     std::cerr << "Native recompilation refused: " << compiled.error << '\n';
     return 3;
   }
-  std::ofstream output(argv[4],std::ios::binary);
+  const std::filesystem::path source_path(argv[4]);
+  auto header_path=source_path;
+  header_path.replace_extension(".hpp");
+  std::ofstream output(source_path,std::ios::binary);
   if (!output) {
-    std::cerr << "Could not open native source output: " << argv[4] << '\n';
+    std::cerr << "Could not open native source output: " << source_path.string() << '\n';
     return 4;
   }
   output << compiled.source;
   if (!output) {
-    std::cerr << "Failed writing native source output: " << argv[4] << '\n';
+    std::cerr << "Failed writing native source output: " << source_path.string() << '\n';
     return 4;
   }
-  std::cout << "Native C++ source generated: " << argv[4] << '\n'
+  std::ofstream header_output(header_path,std::ios::binary);
+  if (!header_output) {
+    std::cerr << "Could not open native header output: " << header_path.string() << '\n';
+    return 4;
+  }
+  header_output << compiled.header_source;
+  if (!header_output) {
+    std::cerr << "Failed writing native header output: " << header_path.string() << '\n';
+    return 4;
+  }
+  std::cout << "Native C++ source generated: " << source_path.string() << '\n'
+            << "Native block header generated: " << header_path.string() << '\n'
             << "ROM SHA-256: " << loaded.cartridge.sha256 << '\n'
             << "Native blocks: " << compiled.native_block_count << '\n'
             << "Native instructions: " << compiled.native_instruction_count << '\n'
