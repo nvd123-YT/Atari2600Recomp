@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -67,6 +68,15 @@ struct Settings {
   float joystick_deadzone{0.28F};
   bool show_performance{false};
   bool pause_on_focus_loss{true};
+  float brightness{1.0F};
+  float contrast{1.0F};
+  float saturation{1.0F};
+  float scanline_strength{0.28F};
+  int palette_mode{0};
+  bool phosphor_persistence{false};
+  bool turbo_fire{false};
+  int rewind_seconds{2};
+  std::array<bool,2> difficulty_b{};
   std::array<bool,4> paddle_inverted{};
   std::array<SDL_Scancode,kActionCount> keys{};
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
@@ -117,6 +127,15 @@ struct AppState {
   double measured_game_fps{};
   std::uint64_t playtime_ns{};
   std::uint64_t last_playtime_tick_ns{};
+  int save_slot{1};
+  std::string save_status;
+  std::string rewind_status;
+  std::deque<std::vector<std::uint8_t>> rewind_history;
+  std::size_t rewind_bytes{};
+  bool rewind_held{false};
+  std::vector<std::uint32_t> processed_pixels;
+  std::vector<std::uint32_t> previous_pixels;
+  std::uint64_t processed_frame_stamp{~std::uint64_t{0}};
 };
 
 std::filesystem::path preferences_path() {
@@ -144,6 +163,16 @@ void save_settings(const AppState& state) {
   out << "integer_scale=" << state.settings.integer_scale << '\n'
       << "linear_filter=" << state.settings.linear_filter << '\n'
       << "scanlines=" << state.settings.scanlines << '\n'
+      << "brightness=" << state.settings.brightness << '\n'
+      << "contrast=" << state.settings.contrast << '\n'
+      << "saturation=" << state.settings.saturation << '\n'
+      << "scanline_strength=" << state.settings.scanline_strength << '\n'
+      << "palette_mode=" << state.settings.palette_mode << '\n'
+      << "phosphor_persistence=" << state.settings.phosphor_persistence << '\n'
+      << "turbo_fire=" << state.settings.turbo_fire << '\n'
+      << "rewind_seconds=" << state.settings.rewind_seconds << '\n'
+      << "difficulty_b_0=" << state.settings.difficulty_b[0] << '\n'
+      << "difficulty_b_1=" << state.settings.difficulty_b[1] << '\n'
       << "fullscreen=" << state.settings.fullscreen << '\n'
       << "muted=" << state.settings.muted << '\n'
       << "volume=" << state.settings.volume << '\n'
@@ -180,6 +209,16 @@ void load_settings(AppState& state) {
       if (key=="integer_scale") state.settings.integer_scale=std::stoi(value)!=0;
       else if (key=="linear_filter") state.settings.linear_filter=std::stoi(value)!=0;
       else if (key=="scanlines") state.settings.scanlines=std::stoi(value)!=0;
+      else if (key=="brightness") { const float v=std::stof(value); state.settings.brightness=std::isfinite(v)?std::clamp(v,0.25F,2.0F):1.0F; }
+      else if (key=="contrast") { const float v=std::stof(value); state.settings.contrast=std::isfinite(v)?std::clamp(v,0.25F,2.0F):1.0F; }
+      else if (key=="saturation") { const float v=std::stof(value); state.settings.saturation=std::isfinite(v)?std::clamp(v,0.0F,2.0F):1.0F; }
+      else if (key=="scanline_strength") { const float v=std::stof(value); state.settings.scanline_strength=std::isfinite(v)?std::clamp(v,0.0F,1.0F):0.28F; }
+      else if (key=="palette_mode") { const int v=std::stoi(value); if(v>=0&&v<=4) state.settings.palette_mode=v; }
+      else if (key=="phosphor_persistence") state.settings.phosphor_persistence=std::stoi(value)!=0;
+      else if (key=="turbo_fire") state.settings.turbo_fire=std::stoi(value)!=0;
+      else if (key=="rewind_seconds") state.settings.rewind_seconds=std::clamp(std::stoi(value),1,8);
+      else if (key=="difficulty_b_0") state.settings.difficulty_b[0]=std::stoi(value)!=0;
+      else if (key=="difficulty_b_1") state.settings.difficulty_b[1]=std::stoi(value)!=0;
       else if (key=="fullscreen") state.settings.fullscreen=std::stoi(value)!=0;
       else if (key=="muted") state.settings.muted=std::stoi(value)!=0;
       else if (key=="volume") {
@@ -235,6 +274,7 @@ void load_settings(AppState& state) {
 
 void restart_game(AppState& state);
 void advance_reset_sequence(AppState& state);
+recomp::InputState make_input(AppState& state);
 
 bool save_input_replay(AppState& state) {
   if (state.replay_frames.empty()) {
