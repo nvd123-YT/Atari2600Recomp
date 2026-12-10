@@ -66,9 +66,44 @@ constexpr SDL_DialogFileFilter kRomFileFilters[]={
   {"Atari 2600 ROM files","a26;bin;rom"},{"All files","*"}
 };
 
+struct ResolutionPreset {
+  const char* label;
+  int width;
+  int height;
+};
+
+constexpr std::array<ResolutionPreset,13> kResolutionPresets{{
+  {"Custom / resizable",0,0},
+  {"320 x 240 (native low)",320,240},
+  {"640 x 480",640,480},
+  {"800 x 600",800,600},
+  {"1024 x 768",1024,768},
+  {"1280 x 720 (HD)",1280,720},
+  {"1280 x 960",1280,960},
+  {"1600 x 900",1600,900},
+  {"1920 x 1080 (Full HD)",1920,1080},
+  {"1920 x 1440",1920,1440},
+  {"2560 x 1440 (QHD)",2560,1440},
+  {"3840 x 2160 (4K UHD)",3840,2160},
+  {"7680 x 4320 (8K UHD)",7680,4320}
+}};
+
+constexpr std::array<int,11> kUpscaleFactors{{0,1,2,3,4,6,8,10,12,16,20}};
+constexpr const char* kUpscaleLabels=
+    "Auto fit\0Native 1x\02x\03x\04x\06x\08x\010x\012x\016x\020x\0";
+
+int resolution_index_for_size(int width,int height) {
+  for(std::size_t i=1;i<kResolutionPresets.size();++i)
+    if(kResolutionPresets[i].width==width&&kResolutionPresets[i].height==height)
+      return static_cast<int>(i);
+  return 0;
+}
+
 struct Settings {
   bool integer_scale{true};
   bool linear_filter{false};
+  int resolution_mode{0};
+  int upscale_mode{0};
   bool scanlines{false};
   bool fullscreen{false};
   bool muted{false};
@@ -203,6 +238,8 @@ void save_settings(const AppState& state) {
   if (!out) return;
   out << "integer_scale=" << state.settings.integer_scale << '\n'
       << "linear_filter=" << state.settings.linear_filter << '\n'
+      << "resolution_mode=" << state.settings.resolution_mode << '\n'
+      << "upscale_mode=" << state.settings.upscale_mode << '\n'
       << "scanlines=" << state.settings.scanlines << '\n'
       << "brightness=" << state.settings.brightness << '\n'
       << "contrast=" << state.settings.contrast << '\n'
@@ -262,6 +299,8 @@ void load_settings(AppState& state) {
     try {
       if (key=="integer_scale") state.settings.integer_scale=std::stoi(value)!=0;
       else if (key=="linear_filter") state.settings.linear_filter=std::stoi(value)!=0;
+      else if (key=="resolution_mode") state.settings.resolution_mode=std::clamp(std::stoi(value),0,static_cast<int>(kResolutionPresets.size()-1));
+      else if (key=="upscale_mode") state.settings.upscale_mode=std::clamp(std::stoi(value),0,static_cast<int>(kUpscaleFactors.size()-1));
       else if (key=="scanlines") state.settings.scanlines=std::stoi(value)!=0;
       else if (key=="brightness") { const float v=std::stof(value); state.settings.brightness=std::isfinite(v)?std::clamp(v,0.25F,2.0F):1.0F; }
       else if (key=="contrast") { const float v=std::stof(value); state.settings.contrast=std::isfinite(v)?std::clamp(v,0.25F,2.0F):1.0F; }
@@ -1362,7 +1401,35 @@ void draw_options(AppState& state) {
     if(ImGui::BeginTabItem("Video")) {
       ImGui::Spacing();
       ImGui::TextWrapped("The Atari picture is presented in its corrected 4:3 view. Nearest-neighbour scaling keeps original pixels crisp.");
+      const char* resolution_items=
+          "Custom / resizable\0"
+          "320 x 240 (native low)\0"
+          "640 x 480\0"
+          "800 x 600\0"
+          "1024 x 768\0"
+          "1280 x 720 (HD)\0"
+          "1280 x 960\0"
+          "1600 x 900\0"
+          "1920 x 1080 (Full HD)\0"
+          "1920 x 1440\0"
+          "2560 x 1440 (QHD)\0"
+          "3840 x 2160 (4K UHD)\0"
+          "7680 x 4320 (8K UHD)\0";
+      if(ImGui::Combo("Window resolution",&state.settings.resolution_mode,resolution_items)) {
+        const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
+        if(!state.settings.fullscreen&&preset.width>0&&preset.height>0)
+          SDL_SetWindowSize(state.window,preset.width,preset.height);
+        save_settings(state);
+      }
+      ImGui::TextDisabled("Windowed presets go from 320 x 240 to 8K UHD. Fullscreen uses the active display mode.");
       if(ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) save_settings(state);
+      if(ImGui::Combo("Pixel upscale factor",&state.settings.upscale_mode,kUpscaleLabels)) {
+        state.settings.integer_scale=true;
+        state.settings.linear_filter=false;
+        if(state.texture) SDL_SetTextureScaleMode(state.texture,SDL_SCALEMODE_NEAREST);
+        save_settings(state);
+      }
+      ImGui::TextDisabled("Auto fit fills the largest integer scale that fits the selected resolution; fixed factors preserve crisp pixels.");
       if(ImGui::Checkbox("Smooth pixel filtering",&state.settings.linear_filter)) {
         if(state.texture) SDL_SetTextureScaleMode(state.texture,
           state.settings.linear_filter?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
@@ -1394,7 +1461,7 @@ void draw_options(AppState& state) {
         SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
         save_settings(state);
       }
-      ImGui::TextDisabled("Optional post-processing is applied by the launcher; the generated game framebuffer remains unchanged.");
+      ImGui::TextDisabled("Optional post-processing and output upscaling are applied by the launcher; the generated game framebuffer remains unchanged.");
       ImGui::EndTabItem();
     }
     if(ImGui::BeginTabItem("Audio")) {
@@ -1758,6 +1825,7 @@ int main(int argc,char** argv) {
   std::string requested_rom;
   std::string requested_user_dir;
   bool fullscreen_override=false,fullscreen_override_set=false;
+  int resolution_override=-1,upscale_override=-1;
   bool mute_override=false,mute_override_set=false;
   bool scanlines_override=false,scanlines_override_set=false;
   bool auto_resume_override=false,auto_resume_override_set=false;
@@ -1787,6 +1855,25 @@ int main(int argc,char** argv) {
     else if(argument.rfind("--user-dir=",0)==0) requested_user_dir=argument.substr(11);
     else if(argument=="--fullscreen") { fullscreen_override=true; fullscreen_override_set=true; }
     else if(argument=="--windowed") { fullscreen_override=false; fullscreen_override_set=true; }
+    else if(argument.rfind("--resolution=",0)==0) {
+      const auto value=argument.substr(13);
+      for(std::size_t mode=1;mode<kResolutionPresets.size();++mode) {
+        const auto& preset=kResolutionPresets[mode];
+        const std::string expected=std::to_string(preset.width)+"x"+std::to_string(preset.height);
+        if(value==expected) { resolution_override=static_cast<int>(mode); break; }
+      }
+    }
+    else if(argument.rfind("--upscale=",0)==0) {
+      const auto value=argument.substr(10);
+      if(value=="auto") upscale_override=0;
+      else {
+        try {
+          const int factor=std::stoi(value);
+          for(std::size_t mode=1;mode<kUpscaleFactors.size();++mode)
+            if(kUpscaleFactors[mode]==factor) upscale_override=static_cast<int>(mode);
+        } catch(...) {}
+      }
+    }
     else if(argument=="--mute-audio") { mute_override=true; mute_override_set=true; }
     else if(argument=="--audio") { mute_override=false; mute_override_set=true; }
     else if(argument=="--scanlines") { scanlines_override=true; scanlines_override_set=true; }
@@ -1873,7 +1960,7 @@ int main(int argc,char** argv) {
       GAME_LAUNCHER_PROJECT_NAME,960,680,
       SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!window) { SDL_Quit(); return 1; }
-  SDL_SetWindowMinimumSize(window,820,560);
+  SDL_SetWindowMinimumSize(window,320,240);
   SDL_Renderer* renderer=SDL_CreateRenderer(window,nullptr);
   if (!renderer) {
     SDL_DestroyWindow(window);
@@ -1918,6 +2005,8 @@ int main(int argc,char** argv) {
   state.window=window;
   load_settings(state);
   if(fullscreen_override_set) state.settings.fullscreen=fullscreen_override;
+  if(resolution_override>=0) state.settings.resolution_mode=resolution_override;
+  if(upscale_override>=0) state.settings.upscale_mode=upscale_override;
   if(mute_override_set) state.settings.muted=mute_override;
   if(scanlines_override_set) state.settings.scanlines=scanlines_override;
   if(auto_resume_override_set) state.settings.auto_save_resume=auto_resume_override;
@@ -1945,11 +2034,18 @@ int main(int argc,char** argv) {
   if(turbo_period_override_set) state.settings.turbo_period_frames=turbo_period_override;
   if(speed_override_set) state.settings.speed_multiplier=speed_override;
   if(palette_override_set) state.settings.palette_mode=palette_override;
+  if(resolution_override>=0) state.settings.resolution_mode=resolution_override;
+  if(upscale_override>=0) state.settings.upscale_mode=upscale_override;
   save_settings(state);
   if(!requested_rom.empty()) (void)load_rom_path(state,requested_rom);
   else {
     load_saved_rom(state);
     if(state.rom_valid&&state.settings.auto_save_resume) (void)load_auto_state(state);
+  }
+  if(!state.settings.fullscreen&&state.settings.resolution_mode>0) {
+    const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
+    SDL_SetWindowSize(window,preset.width,preset.height);
+    apply_display_scaling(window,renderer,base_style,base_font_scale);
   }
   if (state.settings.fullscreen) SDL_SetWindowFullscreen(window,true);
   if (state.settings.always_on_top) SDL_SetWindowAlwaysOnTop(window,true);
@@ -2191,8 +2287,12 @@ int main(int argc,char** argv) {
         if (state.settings.integer_scale) {
           // Atari pixels are 1.6:1; the visible 160x192 raster is 4:3.
           const int picture_width=(static_cast<int>(frame.width)*8)/5;
-          const int scale=std::min(static_cast<int>(game_area_width)/picture_width,
-                                   output_height/static_cast<int>(frame.height));
+          const int max_scale=std::min(static_cast<int>(game_area_width)/picture_width,
+                                       output_height/static_cast<int>(frame.height));
+          const int requested_scale=state.settings.upscale_mode>0
+              ?kUpscaleFactors[static_cast<std::size_t>(state.settings.upscale_mode)]
+              :max_scale;
+          const int scale=std::min(max_scale,requested_scale);
           if (scale>=1) {
             width=static_cast<float>(picture_width*scale);
             height=static_cast<float>(static_cast<int>(frame.height)*scale);
