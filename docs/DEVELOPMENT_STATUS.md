@@ -20,6 +20,9 @@ This file describes the current repository implementation. It separates features
 - Automated synthetic native-project tests that invoke the real generator and exporter, compile the emitted game/launcher project, and run its startup test.
 - CI builds and tests on Ubuntu 24.04, macOS 26 Apple Silicon, and Windows 2022.
 
+- Exported-game session features: deterministic per-frame input recording/replay, BMP screenshot capture, 0.25x–4x speed control, FPS and RIOT input diagnostics, live controller tester, adjustable joystick deadzone, per-paddle inversion, focus-loss pause, and persistent playtime.
+- Unit tests for the input-replay format and BMP screenshot writer are compiled into every generated game project and run by its startup/test workflow.
+
 ## Release workflow
 
 The main repository has a separate GUI/CLI release workflow. It calculates semantic versions from existing vMAJOR.MINOR.PATCH tags, builds GUI and CLI downloads for Linux x86_64, Apple Silicon macOS, and Windows x64, generates SHA-256 checksums, and publishes only after all platform packaging jobs succeed. See [Release and versioning workflow](RELEASING.md).
