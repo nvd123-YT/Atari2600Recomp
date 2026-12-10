@@ -82,6 +82,7 @@ struct Settings {
   bool widescreen_layout{false};
   bool show_game_hud{true};
   bool mouse_paddle{false};
+  bool show_on_screen_controls{false};
   bool controller_rumble{false};
   bool loop_replay{false};
   bool always_on_top{false};
@@ -122,6 +123,7 @@ struct AppState {
   Settings settings;
   std::array<bool,kActionCount> key_down{};
   std::array<bool,kActionCount> action_pressed_latch{};
+  std::array<bool,kActionCount> virtual_actions{};
   std::array<bool,kGamepadActionCount> button_down{};
   std::array<std::uint8_t,4> paddle_values{128,128,128,128};
   int capture_key{-1};
@@ -225,6 +227,7 @@ void save_settings(const AppState& state) {
       << "widescreen_layout=" << state.settings.widescreen_layout << '\n'
       << "show_game_hud=" << state.settings.show_game_hud << '\n'
       << "mouse_paddle=" << state.settings.mouse_paddle << '\n'
+      << "show_on_screen_controls=" << state.settings.show_on_screen_controls << '\n'
       << "controller_rumble=" << state.settings.controller_rumble << '\n'
       << "loop_replay=" << state.settings.loop_replay << '\n'
       << "always_on_top=" << state.settings.always_on_top << '\n'
@@ -298,6 +301,7 @@ void load_settings(AppState& state) {
       else if (key=="widescreen_layout") state.settings.widescreen_layout=std::stoi(value)!=0;
       else if (key=="show_game_hud") state.settings.show_game_hud=std::stoi(value)!=0;
       else if (key=="mouse_paddle") state.settings.mouse_paddle=std::stoi(value)!=0;
+      else if (key=="show_on_screen_controls") state.settings.show_on_screen_controls=std::stoi(value)!=0;
       else if (key=="controller_rumble") state.settings.controller_rumble=std::stoi(value)!=0;
       else if (key=="loop_replay") state.settings.loop_replay=std::stoi(value)!=0;
       else if (key=="always_on_top") state.settings.always_on_top=std::stoi(value)!=0;
@@ -608,6 +612,13 @@ bool save_game_state(AppState& state,int slot) {
     return false;
   }
   state.save_status="Saved slot "+std::to_string(slot+1)+".";
+  const auto preview_directory=state.preferences_file.parent_path()/"save-previews";
+  const auto preview_path=preview_directory/("slot-"+std::to_string(slot+1)+".bmp");
+  std::string preview_error;
+  if(!recomp::session::write_bmp(preview_path,state.game->video_frame(),preview_error))
+    append_session_log(state,"Save preview not written: "+preview_error);
+  else
+    append_session_log(state,"Updated save preview: "+preview_path.string());
   append_session_log(state,state.save_status);
   return true;
 }
@@ -994,7 +1005,8 @@ bool action_down(const AppState& state,std::size_t i,const bool* keyboard_state)
   const bool joystick=state.joystick && raw_button>=0 &&
       raw_button<SDL_GetNumJoystickButtons(state.joystick) &&
       SDL_GetJoystickButton(state.joystick,raw_button);
-  return keyboard||gamepad||joystick;
+  const bool virtual_input=state.virtual_actions[i];
+  return keyboard||gamepad||joystick||virtual_input;
 }
 
 recomp::InputState make_input(AppState& state) {
@@ -1453,6 +1465,8 @@ void draw_options(AppState& state) {
         save_settings(state);
       if(ImGui::Checkbox("Use mouse as paddle 1",&state.settings.mouse_paddle))
         save_settings(state);
+      if(ImGui::Checkbox("Show on-screen virtual controllers",&state.settings.show_on_screen_controls))
+        save_settings(state);
       if(ImGui::Checkbox("Controller rumble on fire",&state.settings.controller_rumble))
         save_settings(state);
       if(ImGui::Checkbox("Loop input playback",&state.settings.loop_replay))
@@ -1607,6 +1621,33 @@ void draw_performance_overlay(const AppState& state) {
   ImGui::End();
 }
 
+void draw_virtual_controller(AppState& state) {
+  state.virtual_actions.fill(false);
+  if(!state.settings.show_on_screen_controls||state.options_open) return;
+  const ImVec2 display=ImGui::GetIO().DisplaySize;
+  const float bottom=display.y-168.0F;
+  ImGui::SetNextWindowPos(ImVec2(18.0F,bottom),ImGuiCond_Always);
+  ImGui::SetNextWindowBgAlpha(0.68F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,9.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(10,8));
+  ImGui::Begin("##virtual_atari_controls",nullptr,
+      ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
+      ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNavInputs|
+      ImGuiWindowFlags_NoNavFocus|ImGuiWindowFlags_NoMove);
+  ImGui::TextDisabled("PLAYER 1 TOUCH / MOUSE CONTROLS");
+  const auto button=[&state](const char* label,std::size_t action) {
+    ImGui::Button(label,ImVec2(58.0F,42.0F));
+    state.virtual_actions[action]=ImGui::IsItemActive();
+  };
+  ImGui::SetCursorPosX(76.0F);
+  button("UP",0);
+  button("LEFT",2); ImGui::SameLine(); button("DOWN",1); ImGui::SameLine(); button("RIGHT",3);
+  ImGui::SameLine(270.0F);
+  button("FIRE",4);
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+}
+
 void draw_widescreen_panel(AppState& state) {
   if(!state.settings.widescreen_layout||state.options_open) return;
   const ImVec2 display=ImGui::GetIO().DisplaySize;
@@ -1731,6 +1772,7 @@ int main(int argc,char** argv) {
   bool widescreen_override=false,widescreen_override_set=false;
   bool hud_override=true,hud_override_set=false,mouse_paddle_override=false,mouse_paddle_override_set=false;
   bool rumble_override=false,rumble_override_set=false,loop_replay_override=false,loop_replay_override_set=false;
+  bool on_screen_override=false,on_screen_override_set=false;
   bool topmost_override=false,topmost_override_set=false;
   bool turbo_period_override_set=false;
   float speed_override=1.0F,volume_override=0.8F,scanline_strength_override=0.28F;
@@ -1759,6 +1801,8 @@ int main(int argc,char** argv) {
     else if(argument=="--hide-hud") { hud_override=false; hud_override_set=true; }
     else if(argument=="--mouse-paddle") { mouse_paddle_override=true; mouse_paddle_override_set=true; }
     else if(argument=="--no-mouse-paddle") { mouse_paddle_override=false; mouse_paddle_override_set=true; }
+    else if(argument=="--on-screen-controls") { on_screen_override=true; on_screen_override_set=true; }
+    else if(argument=="--no-on-screen-controls") { on_screen_override=false; on_screen_override_set=true; }
     else if(argument=="--rumble") { rumble_override=true; rumble_override_set=true; }
     else if(argument=="--no-rumble") { rumble_override=false; rumble_override_set=true; }
     else if(argument=="--loop-replay") { loop_replay_override=true; loop_replay_override_set=true; }
@@ -1894,6 +1938,7 @@ int main(int argc,char** argv) {
   if(widescreen_override_set) state.settings.widescreen_layout=widescreen_override;
   if(hud_override_set) state.settings.show_game_hud=hud_override;
   if(mouse_paddle_override_set) state.settings.mouse_paddle=mouse_paddle_override;
+  if(on_screen_override_set) state.settings.show_on_screen_controls=on_screen_override;
   if(rumble_override_set) state.settings.controller_rumble=rumble_override;
   if(loop_replay_override_set) state.settings.loop_replay=loop_replay_override;
   if(topmost_override_set) state.settings.always_on_top=topmost_override;
@@ -2183,6 +2228,7 @@ int main(int argc,char** argv) {
       draw_performance_overlay(state);
       draw_input_overlay(state);
       draw_widescreen_panel(state);
+      draw_virtual_controller(state);
     }
     ImGui::Render();
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(),renderer);
