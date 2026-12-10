@@ -294,9 +294,14 @@ The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launche
 - The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.
 - Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.
 - The HUD keeps RESET, MODE, both player difficulty switches, COLOR/B&W, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.
-- Auto-save/resume writes a separate checksummed state on exit and restores it next launch without touching the three manual slots. Session events are written to logs/game.log.
+- Auto-save/resume periodically writes a separate checksummed state while playing (60 seconds by default), saves again on exit, and restores it next launch without touching the three manual slots. Session events are written to logs/game.log.
 - Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, save slots, rewind buffer, logs, and playtime. Save states are checksummed and tied to the exported game's ROM identity.
-- recomplauncher.json requests the matching user-owned ROM, passes it directly to the launcher, isolates settings and saves per game, and exposes startup options for fullscreen, speed, palette, audio, and scanlines.
+
+## RecompLauncher and automatic releases
+
+The included recomplauncher.json requests the matching user-owned ROM and passes it directly to the launcher. RecompLauncher stores this game's settings, manual and automatic saves, screenshots, and logs in its dedicated data folder. Its game page exposes display mode, scaling/filter, speed, palette, audio, volume, CRT effects, brightness/contrast/saturation, controller deadzone, rewind length, turbo fire, phosphor persistence, performance/input overlays, and auto-resume settings.
+
+The included .github/workflows/build.yml is configured for this project name and repository. Pushing this project to its own main branch builds and tests Linux x86_64, Apple Silicon macOS, and Windows x64, then publishes versioned releases: v1.0 initially, followed by automatic minor increments. The release contains a Linux AppImage and tarball, macOS DMG and ZIP, Windows EXE and ZIP, and SHA-256 checksums. Pull requests build/test all platforms without publishing a release.
 
 ## Compatibility note
 
