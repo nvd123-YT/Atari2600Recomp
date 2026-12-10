@@ -95,6 +95,10 @@ foreach(required_text
     "--rom="
     "--user-dir"
     "--autosave-interval="
+    "--resolution="
+    "--upscale="
+    "kResolutionPresets"
+    "kUpscaleFactors"
     "save_auto_state"
     "append_session_log"
     "draw_input_overlay")
