@@ -192,7 +192,7 @@ const char* gamepad_axis_name(SDL_GamepadAxis axis) {
 }
 
 bool action_down(const AppState& state,std::size_t action,const bool* physical_keys) {
-  const SDL_Scancode scancode=SDL_GetScancodeFromKey(state.keys[action]);
+  const SDL_Scancode scancode=SDL_GetScancodeFromKey(state.keys[action],nullptr);
   const bool polled_key=physical_keys && scancode>SDL_SCANCODE_UNKNOWN &&
       scancode<SDL_SCANCODE_COUNT && physical_keys[scancode];
   const bool keyboard=state.key_down[action] || state.action_pressed_latch[action] || polled_key;
