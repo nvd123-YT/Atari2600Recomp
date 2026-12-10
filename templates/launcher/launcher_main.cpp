@@ -802,6 +802,64 @@ void apply_display_scaling(SDL_Window* window,SDL_Renderer* renderer,
     window_width,window_height,pixel_width,pixel_height,density_x,density_y,display_scale,content_scale);
 }
 
+
+const std::vector<std::uint32_t>& prepare_video_pixels(
+    AppState& state,const recomp::VideoFrame& frame) {
+  const auto count=static_cast<std::size_t>(frame.width)*frame.height;
+  if(state.processed_frame_stamp==state.total_frames&&state.processed_pixels.size()==count)
+    return state.processed_pixels;
+  state.processed_pixels.resize(count);
+  const auto source_stride=(frame.pitch_bytes?frame.pitch_bytes:frame.width*4U)/4U;
+  const bool phosphor=state.settings.phosphor_persistence&&state.previous_pixels.size()==count;
+  for(std::uint32_t y=0;y<frame.height;++y) {
+    for(std::uint32_t x=0;x<frame.width;++x) {
+      const auto i=static_cast<std::size_t>(y)*frame.width+x;
+      const auto pixel=frame.argb_pixels[static_cast<std::size_t>(y)*source_stride+x];
+      float r=static_cast<float>((pixel>>16U)&0xffU);
+      float g=static_cast<float>((pixel>>8U)&0xffU);
+      float b=static_cast<float>(pixel&0xffU);
+      const float luminance=0.2126F*r+0.7152F*g+0.0722F*b;
+      r=luminance+(r-luminance)*state.settings.saturation;
+      g=luminance+(g-luminance)*state.settings.saturation;
+      b=luminance+(b-luminance)*state.settings.saturation;
+      const auto adjust=[&state](float c) {
+        return std::clamp((c-127.5F)*state.settings.contrast+127.5F,0.0F,255.0F)*
+            state.settings.brightness;
+      };
+      r=std::clamp(adjust(r),0.0F,255.0F);
+      g=std::clamp(adjust(g),0.0F,255.0F);
+      b=std::clamp(adjust(b),0.0F,255.0F);
+      const float gray=0.2126F*r+0.7152F*g+0.0722F*b;
+      switch(state.settings.palette_mode) {
+        case 1: r=gray; g=gray; b=gray; break;
+        case 2: r=gray; g=gray*0.72F; b=gray*0.30F; break;
+        case 3: r=gray*0.28F; g=gray; b=gray*0.22F; break;
+        case 4: r=gray*0.62F; g=gray*0.82F; b=gray; break;
+        default: break;
+      }
+      if(phosphor) {
+        const auto previous=state.previous_pixels[i];
+        r=r*0.82F+static_cast<float>((previous>>16U)&0xffU)*0.18F;
+        g=g*0.82F+static_cast<float>((previous>>8U)&0xffU)*0.18F;
+        b=b*0.82F+static_cast<float>(previous&0xffU)*0.18F;
+      }
+      const auto rr=static_cast<std::uint32_t>(std::lround(std::clamp(r,0.0F,255.0F)));
+      const auto gg=static_cast<std::uint32_t>(std::lround(std::clamp(g,0.0F,255.0F)));
+      const auto bb=static_cast<std::uint32_t>(std::lround(std::clamp(b,0.0F,255.0F)));
+      state.processed_pixels[i]=0xff000000U|(rr<<16U)|(gg<<8U)|bb;
+    }
+  }
+  state.previous_pixels.resize(count);
+  for(std::uint32_t y=0;y<frame.height;++y) {
+    for(std::uint32_t x=0;x<frame.width;++x) {
+      state.previous_pixels[static_cast<std::size_t>(y)*frame.width+x]=
+          frame.argb_pixels[static_cast<std::size_t>(y)*source_stride+x];
+    }
+  }
+  state.processed_frame_stamp=state.total_frames;
+  return state.processed_pixels;
+}
+
 void draw_options(AppState& state) {
   if(!state.options_open) return;
   const ImVec2 display_size=ImGui::GetIO().DisplaySize;
@@ -964,11 +1022,32 @@ void draw_options(AppState& state) {
         save_settings(state);
       }
       if(ImGui::Checkbox("Scanline overlay",&state.settings.scanlines)) save_settings(state);
+      if(ImGui::SliderFloat("Scanline strength",&state.settings.scanline_strength,0.0F,1.0F,"%.0f%%"))
+        state.processed_frame_stamp=~std::uint64_t{0};
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      if(ImGui::SliderFloat("Brightness",&state.settings.brightness,0.25F,2.0F,"%.2f"))
+        state.processed_frame_stamp=~std::uint64_t{0};
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      if(ImGui::SliderFloat("Contrast",&state.settings.contrast,0.25F,2.0F,"%.2f"))
+        state.processed_frame_stamp=~std::uint64_t{0};
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      if(ImGui::SliderFloat("Saturation",&state.settings.saturation,0.0F,2.0F,"%.2f"))
+        state.processed_frame_stamp=~std::uint64_t{0};
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      if(ImGui::Combo("Color palette",&state.settings.palette_mode,"Original\0Grayscale\0Amber\0Green\0Cool\0")) {
+        state.processed_frame_stamp=~std::uint64_t{0};
+        save_settings(state);
+      }
+      if(ImGui::Checkbox("Phosphor persistence / motion trails",&state.settings.phosphor_persistence)) {
+        state.processed_frame_stamp=~std::uint64_t{0};
+        state.previous_pixels.clear();
+        save_settings(state);
+      }
       if(ImGui::Checkbox("Fullscreen",&state.settings.fullscreen)) {
         SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
         save_settings(state);
       }
-      ImGui::TextDisabled("Scanlines are off by default. They can be enabled here as an optional visual effect.");
+      ImGui::TextDisabled("Optional post-processing is applied by the launcher; the generated game framebuffer remains unchanged.");
       ImGui::EndTabItem();
     }
     if(ImGui::BeginTabItem("Audio")) {
@@ -994,6 +1073,29 @@ void draw_options(AppState& state) {
       ImGui::SameLine();
       if(ImGui::Button("Step one frame",ImVec2(180,42))) state.step_requested=true;
       ImGui::TextDisabled("RESET and MODE remain visible during gameplay. F2 resets; Tab selects the next game mode.");
+      ImGui::Separator();
+      ImGui::TextUnformatted("SAVE STATES & REWIND");
+      const char* save_slots[]={"Slot 1","Slot 2","Slot 3"};
+      ImGui::Combo("Save slot",&state.save_slot,save_slots,3);
+      if(ImGui::Button("Save state",ImVec2(150,36))) save_game_state(state,state.save_slot);
+      ImGui::SameLine();
+      if(ImGui::Button("Load state",ImVec2(150,36))) load_game_state(state,state.save_slot);
+      ImGui::TextWrapped("%s",state.save_status.c_str());
+      if(ImGui::SliderInt("Rewind history (seconds)",&state.settings.rewind_seconds,1,8))
+        trim_rewind_history(state);
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      ImGui::TextDisabled("Hold F9 while playing to rewind. History is kept in memory and capped at 64 MiB.");
+      ImGui::TextWrapped("%s",state.rewind_status.c_str());
+      if(ImGui::Checkbox("Turbo fire (both players)",&state.settings.turbo_fire)) save_settings(state);
+      for(std::size_t player=0;player<2;++player) {
+        const std::string label=std::string("Player ")+std::to_string(player+1)+
+            " difficulty switch: "+(state.settings.difficulty_b[player]?"B":"A");
+        if(ImGui::Button(label.c_str(),ImVec2(230,34))) {
+          state.settings.difficulty_b[player]=!state.settings.difficulty_b[player];
+          save_settings(state);
+        }
+        if(player==0) ImGui::SameLine();
+      }
       ImGui::Separator();
       ImGui::Text("Session frames: %llu",static_cast<unsigned long long>(state.total_frames));
       const auto seconds=state.playtime_ns/1000000000ULL;
@@ -1072,15 +1174,31 @@ void draw_game_hud(AppState& state) {
     ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
     ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNavInputs|
     ImGuiWindowFlags_NoNavFocus|ImGuiWindowFlags_NoMove);
-  if(ImGui::Button("RESET",ImVec2(82,36))) restart_game(state);
+  if(ImGui::Button("RESET",ImVec2(72,36))) restart_game(state);
   ImGui::SameLine();
-  if(ImGui::Button("MODE",ImVec2(82,36))) {
+  if(ImGui::Button("MODE",ImVec2(72,36))) {
     state.pending_select_pulse=true;
     state.paused=false;
     state.game_started=true;
   }
   ImGui::SameLine();
-  if(ImGui::Button(state.paused?"RESUME":"PAUSE",ImVec2(96,36))) {
+  const std::string p1_diff=std::string("P1 ")+(state.settings.difficulty_b[0]?"B":"A");
+  if(ImGui::Button(p1_diff.c_str(),ImVec2(64,36))) {
+    state.settings.difficulty_b[0]=!state.settings.difficulty_b[0];
+    save_settings(state);
+  }
+  ImGui::SameLine();
+  const std::string p2_diff=std::string("P2 ")+(state.settings.difficulty_b[1]?"B":"A");
+  if(ImGui::Button(p2_diff.c_str(),ImVec2(64,36))) {
+    state.settings.difficulty_b[1]=!state.settings.difficulty_b[1];
+    save_settings(state);
+  }
+  ImGui::SameLine();
+  if(ImGui::Button("SAVE",ImVec2(64,36))) save_game_state(state,state.save_slot);
+  ImGui::SameLine();
+  if(ImGui::Button("LOAD",ImVec2(64,36))) load_game_state(state,state.save_slot);
+  ImGui::SameLine();
+  if(ImGui::Button(state.paused?"RESUME":"PAUSE",ImVec2(88,36))) {
     state.paused=!state.paused;
     state.last_playtime_tick_ns=SDL_GetTicksNS();
     if(!state.paused) state.game_started=true;
@@ -1103,6 +1221,8 @@ void draw_performance_overlay(const AppState& state) {
   ImGui::Text("FPS %.1f  |  %.2fx",state.measured_game_fps,
               state.settings.speed_multiplier);
   ImGui::Text("Frames %llu",static_cast<unsigned long long>(state.total_frames));
+  if(state.rewind_held) ImGui::TextUnformatted("REWIND");
+  if(state.settings.turbo_fire) ImGui::TextUnformatted("TURBO FIRE");
   ImGui::Text("SWCHA %llu  SWCHB %llu",
       static_cast<unsigned long long>(state.input_trace.swcha_reads),
       static_cast<unsigned long long>(state.input_trace.swchb_reads));
@@ -1346,9 +1466,9 @@ int main() {
             state.texture,state.settings.linear_filter?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
       }
       if (state.texture) {
-        SDL_UpdateTexture(state.texture,nullptr,frame.argb_pixels.data(),
-            frame.pitch_bytes?static_cast<int>(frame.pitch_bytes):
-              static_cast<int>(frame.width*sizeof(std::uint32_t)));
+        const auto& display_pixels=prepare_video_pixels(state,frame);
+        SDL_UpdateTexture(state.texture,nullptr,display_pixels.data(),
+            static_cast<int>(frame.width*sizeof(std::uint32_t)));
         SDL_SetRenderDrawColor(renderer,0,0,0,255);
         SDL_RenderClear(renderer);
         // SDL_RenderTexture coordinates are window coordinates. On HiDPI
@@ -1383,7 +1503,9 @@ int main() {
         SDL_RenderTexture(renderer,state.texture,nullptr,&destination);
         if (state.settings.scanlines) {
           SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
-          SDL_SetRenderDrawColor(renderer,0,0,0,72);
+          const auto scanline_alpha=static_cast<std::uint8_t>(
+              std::clamp(state.settings.scanline_strength,0.0F,1.0F)*255.0F);
+          SDL_SetRenderDrawColor(renderer,0,0,0,scanline_alpha);
           for (float y=destination.y;y<destination.y+destination.h;y+=2.0F) {
             const SDL_FRect line{destination.x,y,destination.w,1.0F};
             SDL_RenderFillRect(renderer,&line);
