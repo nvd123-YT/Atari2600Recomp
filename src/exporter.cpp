@@ -246,14 +246,15 @@ std::string make_recomplauncher_json(const std::string& project_name) {
       << "    \"saves\": [{ \"path\": \"{data}/user\" }],\n"
       << "    \"previews\": [{ \"path\": \"{data}/user/save-previews\" }],\n"
       << "    \"logs\": [{ \"path\": \"{data}/user/logs\" }],\n"
-      << "    \"screenshots\": [{ \"path\": \"{data}/user/screenshots\" }]\n"
+      << "    \"screenshots\": [{ \"path\": \"{data}/user/screenshots\" }],\n"
+      << "    \"replays\": [{ \"path\": \"{data}/user/replays\" }]\n"
       << "  },\n"
       << "  \"actions\": [\n"
       << "    { \"id\": \"saves\", \"label\": \"Open Save Data\", \"help\": \"Ten manual save slots and the automatic resume state.\", \"open\": \"saves\" },\n"
       << "    { \"id\": \"previews\", \"label\": \"Open Save Previews\", \"help\": \"BMP thumbnails generated automatically whenever a manual save is written.\", \"open\": \"previews\" },\n"
       << "    { \"id\": \"logs\", \"label\": \"Open Logs\", \"help\": \"Session log for troubleshooting.\", \"open\": \"logs\" },\n"
       << "    { \"id\": \"screenshots\", \"label\": \"Open Screenshots\", \"help\": \"Screenshots captured from the game.\", \"open\": \"screenshots\" },\n"
-      << "    { \"id\": \"replays\", \"label\": \"Open Input Replay\", \"help\": \"The last saved input recording can be copied or backed up from here.\", \"open\": \"last-session.rpl\" }\n"
+      << "    { \"id\": \"replays\", \"label\": \"Open Input Replays\", \"help\": \"The last saved input recording can be copied or backed up from here.\", \"open\": \"replays\" }\n"
       << "  ]\n"
       << "}\n";
   return out.str();
