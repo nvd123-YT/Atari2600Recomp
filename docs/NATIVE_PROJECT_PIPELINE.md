@@ -53,6 +53,10 @@ ctest --test-dir build -C Release --output-on-failure
 
 Run the result with **./build/game-launcher** on Linux, open **build/game-launcher.app** on macOS, or run **build/Release/game-launcher.exe** on Windows with the standard Visual Studio generator.
 
+## Shared launcher capabilities
+
+The exported launcher also provides input-session recording/replay, BMP screenshots, slow motion and fast-forward, a performance/RIOT-input overlay, a live controller tester, deadzone and paddle-direction calibration, focus-loss pause, and per-game preferences/playtime. These are included in each generated project alongside the core reset, mode, pause, frame-step, display, audio, and remapping controls.
+
 ## Automated acceptance tests
 
 CI creates an original synthetic cartridge, invokes the real CLI generator/exporter, compiles the generated native game and standalone launcher, instantiates the generated game adapter, and runs the startup test. The test checks that native frames execute, video pixels are returned, and joystick/paddle input APIs can be called.
