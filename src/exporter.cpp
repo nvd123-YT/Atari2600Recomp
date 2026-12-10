@@ -308,7 +308,7 @@ The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launche
 - The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.
 - Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.
 - The HUD keeps RESET, MODE, both player difficulty switches, COLOR/B&W, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.
-- Auto-save/resume periodically writes a separate checksummed state while playing (60 seconds by default), saves again on exit, and restores it next launch without touching the three manual slots. Session events are written to logs/game.log.
+- Auto-save/resume periodically writes a separate checksummed state while playing (60 seconds by default), saves again on exit, and restores it next launch without touching the ten manual save slots. Session events are written to logs/game.log.
 - Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, save slots, rewind buffer, logs, and playtime. Save states are checksummed and tied to the exported game's ROM identity.
 
 ## RecompLauncher and automatic releases
