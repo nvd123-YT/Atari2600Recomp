@@ -66,6 +66,7 @@ int main() {
   assert(static_cast<unsigned char>(bytes[54])==0x99);
   assert(static_cast<unsigned char>(bytes[55])==0x88);
   assert(static_cast<unsigned char>(bytes[56])==0x77);
+  input.close();
   std::filesystem::remove_all(temp,ec);
   return 0;
 }
