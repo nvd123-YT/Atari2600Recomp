@@ -21,6 +21,9 @@ namespace {
 
 constexpr std::size_t kActionCount=18;
 constexpr std::size_t kGamepadActionCount=10;
+constexpr std::uint32_t kStartupResetDelayFrames=60;
+constexpr std::uint32_t kConsoleSwitchPulseMaxFrames=180;
+constexpr std::uint32_t kConsoleSwitchPulseFramesAfterRead=8;
 constexpr const char* kActionNames[kActionCount]={
   "Joystick 1 Up","Joystick 1 Down","Joystick 1 Left","Joystick 1 Right","Joystick 1 Fire",
   "Joystick 2 Up","Joystick 2 Down","Joystick 2 Left","Joystick 2 Right","Joystick 2 Fire",
@@ -83,6 +86,12 @@ struct AppState {
   bool paused{true};
   bool game_started{false};
   bool step_requested{false};
+  std::uint32_t startup_reset_delay_frames{};
+  std::uint32_t reset_frames_remaining{};
+  std::uint64_t reset_asserted_reads_before{};
+  bool reset_seen_by_game{false};
+  bool reset_timed_out{false};
+  recomp::InputDiagnostics input_trace{};
   std::string runtime_error;
   std::filesystem::path preferences_file;
 };
@@ -166,6 +175,48 @@ void load_settings(AppState& state) {
     } catch (...) {
       // Invalid preference values leave the default in place.
     }
+  }
+}
+
+void request_console_reset(AppState& state) {
+  state.reset_asserted_reads_before=state.game->input_diagnostics().reset_asserted_reads;
+  state.reset_seen_by_game=false;
+  state.reset_timed_out=false;
+  state.reset_frames_remaining=kConsoleSwitchPulseMaxFrames;
+}
+
+void restart_game(AppState& state) {
+  if (!state.game) return;
+  state.game->reset();
+  state.game_started=true;
+  state.options_open=false;
+  state.paused=false;
+  state.startup_reset_delay_frames=kStartupResetDelayFrames;
+  state.reset_frames_remaining=0;
+  state.reset_seen_by_game=false;
+  state.reset_timed_out=false;
+  state.pending_select_pulse=false;
+  state.key_down.fill(false);
+  state.button_down.fill(false);
+  state.action_pressed_latch.fill(false);
+  state.input_trace=state.game->input_diagnostics();
+  state.runtime_error.clear();
+}
+
+void advance_reset_sequence(AppState& state) {
+  state.input_trace=state.game->input_diagnostics();
+  if (state.reset_frames_remaining>0) {
+    if (state.input_trace.reset_asserted_reads>state.reset_asserted_reads_before) {
+      state.reset_seen_by_game=true;
+      if (state.reset_frames_remaining>kConsoleSwitchPulseFramesAfterRead)
+        state.reset_frames_remaining=kConsoleSwitchPulseFramesAfterRead;
+    }
+    --state.reset_frames_remaining;
+    if (state.reset_frames_remaining==0&&!state.reset_seen_by_game)
+      state.reset_timed_out=true;
+  } else if (state.startup_reset_delay_frames>0) {
+    --state.startup_reset_delay_frames;
+    if (state.startup_reset_delay_frames==0) request_console_reset(state);
   }
 }
 
@@ -278,7 +329,7 @@ recomp::InputState make_input(AppState& state) {
   }
   input.paddles=state.paddle_values;
   input.paddle_fire={p0.fire,p1.fire};
-  input.reset_pressed=keys&&keys[SDL_SCANCODE_F2]!=0;
+  input.reset_pressed=state.reset_frames_remaining>0;
   input.select_pressed=state.pending_select_pulse;
   input.color_pressed=keys&&keys[SDL_SCANCODE_F1]!=0;
   return input;
@@ -286,21 +337,25 @@ recomp::InputState make_input(AppState& state) {
 
 void apply_display_scaling(SDL_Window* window,SDL_Renderer* renderer,
                            const ImGuiStyle& base_style,float base_font_scale) {
-  float pixel_density=SDL_GetWindowPixelDensity(window);
-  if(!std::isfinite(pixel_density)||pixel_density<=0.0F) pixel_density=1.0F;
-  if(!SDL_SetRenderScale(renderer,pixel_density,pixel_density))
-    SDL_Log("Could not apply renderer pixel-density scale %.3f: %s",pixel_density,SDL_GetError());
+  int window_width=0,window_height=0,pixel_width=0,pixel_height=0;
+  SDL_GetWindowSize(window,&window_width,&window_height);
+  SDL_GetWindowSizeInPixels(window,&pixel_width,&pixel_height);
+  float density_x=window_width>0?static_cast<float>(pixel_width)/static_cast<float>(window_width):1.0F;
+  float density_y=window_height>0?static_cast<float>(pixel_height)/static_cast<float>(window_height):1.0F;
+  if(!std::isfinite(density_x)||density_x<=0.0F) density_x=1.0F;
+  if(!std::isfinite(density_y)||density_y<=0.0F) density_y=1.0F;
+  const float pixel_density=std::sqrt(density_x*density_y);
+  if(!SDL_SetRenderScale(renderer,density_x,density_y))
+    SDL_Log("Could not apply renderer pixel-density scale %.3f x %.3f: %s",
+      density_x,density_y,SDL_GetError());
   float display_scale=SDL_GetWindowDisplayScale(window);
   if(!std::isfinite(display_scale)||display_scale<=0.0F) display_scale=pixel_density;
   const float content_scale=display_scale/pixel_density;
   ImGui::GetStyle()=base_style;
   ImGui::GetStyle().ScaleAllSizes(content_scale);
   ImGui::GetIO().FontGlobalScale=base_font_scale*content_scale;
-  int window_width=0,window_height=0,pixel_width=0,pixel_height=0;
-  SDL_GetWindowSize(window,&window_width,&window_height);
-  SDL_GetWindowSizeInPixels(window,&pixel_width,&pixel_height);
-  SDL_Log("Display scaling: window=%dx%d pixels=%dx%d pixel-density=%.3f display-scale=%.3f ui-scale=%.3f",
-    window_width,window_height,pixel_width,pixel_height,pixel_density,display_scale,content_scale);
+  SDL_Log("Display scaling: window=%dx%d pixels=%dx%d render-scale=%.3f x %.3f display-scale=%.3f ui-scale=%.3f",
+    window_width,window_height,pixel_width,pixel_height,density_x,density_y,display_scale,content_scale);
 }
 
 void draw_options(AppState& state) {
@@ -323,7 +378,14 @@ void draw_options(AppState& state) {
   ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),right));
   const char* start_label=state.game_started?"RESUME GAME":"START GAME";
   if(ImGui::Button(start_label,ImVec2(180,44))) {
-    state.game_started=true;
+    if(!state.game_started) {
+      state.game_started=true;
+      state.startup_reset_delay_frames=kStartupResetDelayFrames;
+      state.reset_frames_remaining=0;
+      state.reset_seen_by_game=false;
+      state.reset_timed_out=false;
+      state.input_trace=state.game->input_diagnostics();
+    }
     state.options_open=false;
     state.paused=false;
     state.pending_select_pulse=false;
@@ -447,14 +509,14 @@ void draw_options(AppState& state) {
     }
     if(ImGui::BeginTabItem("Game")) {
       ImGui::Spacing();
-      if(ImGui::Button("Reset game",ImVec2(180,42))) {
-        state.game->reset();
-        state.runtime_error.clear();
-        state.paused=true;
-        state.options_open=true;
-        state.game_started=false;
-        state.action_pressed_latch.fill(false);
-        state.pending_select_pulse=false;
+      if(ImGui::Button("Reset game",ImVec2(180,42))) restart_game(state);
+      if(state.reset_frames_remaining>0) {
+        ImGui::TextDisabled("Atari RESET switch pulse: waiting for the game to read SWCHB.");
+      } else if(state.startup_reset_delay_frames>0) {
+        ImGui::TextDisabled("Game startup: the Atari RESET switch will be pressed after initialization.");
+      } else if(state.reset_timed_out) {
+        ImGui::TextColored(ImVec4(1.0F,0.55F,0.28F,1.0F),
+          "The game did not read the Atari RESET switch during the pulse.");
       }
       ImGui::SameLine();
       if(ImGui::Button("Step one frame",ImVec2(180,42))) state.step_requested=true;
@@ -482,14 +544,7 @@ void draw_game_hud(AppState& state) {
     ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
     ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNavInputs|
     ImGuiWindowFlags_NoNavFocus|ImGuiWindowFlags_NoMove);
-  if(ImGui::Button("RESET",ImVec2(92,38))) {
-    state.game->reset();
-    state.runtime_error.clear();
-    state.paused=false;
-    state.game_started=true;
-    state.action_pressed_latch.fill(false);
-    state.pending_select_pulse=false;
-  }
+  if(ImGui::Button("RESET",ImVec2(92,38))) restart_game(state);
   ImGui::SameLine();
   if(ImGui::Button("MODE",ImVec2(92,38))) {
     state.pending_select_pulse=true;
@@ -601,7 +656,7 @@ int main() {
           if(event.key.key==SDLK_TAB&&!state.options_open) {
             state.pending_select_pulse=true;
           }
-          if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; state.options_open=false; state.game_started=true; state.pending_select_pulse=false; state.action_pressed_latch.fill(false); }
+          if (event.key.key==SDLK_F2) restart_game(state);
           if (event.key.key==SDLK_F11) {
             state.settings.fullscreen=!state.settings.fullscreen;
             SDL_SetWindowFullscreen(window,state.settings.fullscreen);
@@ -684,6 +739,7 @@ int main() {
     if (!state.paused && now>=next_frame) {
       auto input=make_input(state);
       state.game->run_frame(input);
+      advance_reset_sequence(state);
       state.action_pressed_latch.fill(false);
       state.pending_select_pulse=false;
       if (audio) {
@@ -701,6 +757,7 @@ int main() {
     } else if (state.step_requested) {
       const auto input=make_input(state);
       state.game->run_frame(input);
+      advance_reset_sequence(state);
       state.action_pressed_latch.fill(false);
       state.pending_select_pulse=false;
       state.step_requested=false;
