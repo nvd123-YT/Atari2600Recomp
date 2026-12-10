@@ -250,7 +250,7 @@ recomp::InputState make_input(AppState& state) {
 void draw_options(AppState& state) {
   if (!state.options_open) return;
   ImGui::SetNextWindowSize(ImVec2(520,650),ImGuiCond_FirstUseEver);
-  if (!ImGui::Begin("Game Options",&state.options_open)) {
+  if (!ImGui::Begin("Game Options",&state.options_open,ImGuiWindowFlags_NoNavInputs|ImGuiWindowFlags_NoNavFocus)) {
     ImGui::End();
     return;
   }
@@ -372,7 +372,7 @@ int main() {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::StyleColorsDark();
-  ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard;
+  // Game-control keys must never double as launcher navigation/activation.
   if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
     ImGui::DestroyContext();
@@ -491,9 +491,16 @@ int main() {
               static_cast<int>(frame.width*sizeof(std::uint32_t)));
         SDL_SetRenderDrawColor(renderer,0,0,0,255);
         SDL_RenderClear(renderer);
+        // SDL_RenderTexture coordinates are window coordinates. On HiDPI
+        // displays SDL_GetRenderOutputSize returns physical pixels, which can
+        // extend the destination beyond the client area and crop the bottom.
         int output_width=0,output_height=0;
-        SDL_GetRenderOutputSize(renderer,&output_width,&output_height);
-        const float aspect=static_cast<float>(frame.width)/static_cast<float>(frame.height);
+        if (!SDL_GetWindowSize(window,&output_width,&output_height)) {
+          SDL_Log("Could not query the launcher window size: %s",SDL_GetError());
+          output_width=960;
+          output_height=720;
+        }
+        constexpr float aspect=4.0F/3.0F;
         float width=static_cast<float>(output_width);
         float height=width/aspect;
         if (height>static_cast<float>(output_height)) {
@@ -501,10 +508,14 @@ int main() {
           width=height*aspect;
         }
         if (state.settings.integer_scale) {
-          const int scale=std::max(1,std::min(output_width/static_cast<int>(frame.width),
-                                             output_height/static_cast<int>(frame.height)));
-          width=static_cast<float>(frame.width*static_cast<std::uint32_t>(scale));
-          height=static_cast<float>(frame.height*static_cast<std::uint32_t>(scale));
+          // Atari pixels are 1.6:1; the visible 160x192 raster is 4:3.
+          const int picture_width=(static_cast<int>(frame.width)*8)/5;
+          const int scale=std::min(output_width/picture_width,
+                                   output_height/static_cast<int>(frame.height));
+          if (scale>=1) {
+            width=static_cast<float>(picture_width*scale);
+            height=static_cast<float>(static_cast<int>(frame.height)*scale);
+          }
         }
         const SDL_FRect destination{
           (static_cast<float>(output_width)-width)*0.5F,
@@ -529,7 +540,7 @@ int main() {
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2(12,12),ImGuiCond_FirstUseEver);
-    ImGui::Begin("Game",nullptr,ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::Begin("Game",nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoNavInputs|ImGuiWindowFlags_NoNavFocus);
     ImGui::TextUnformatted(GAME_LAUNCHER_PROJECT_NAME);
     ImGui::SameLine();
     if (ImGui::Button("Options (Esc)")) state.options_open=true;
