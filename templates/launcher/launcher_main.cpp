@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -224,6 +225,9 @@ void load_settings(AppState& state) {
   }
 }
 
+void restart_game(AppState& state);
+void advance_reset_sequence(AppState& state);
+
 bool save_input_replay(AppState& state) {
   if (state.replay_frames.empty()) {
     state.replay_status="There are no recorded frames to save.";
@@ -281,21 +285,16 @@ bool load_input_replay(AppState& state) {
 }
 
 void start_input_recording(AppState& state) {
+  state.recording=false;
+  restart_game(state);
   state.replay_frames.clear();
   state.replay_position=0;
   state.replaying=false;
   state.recording=true;
-  state.replay_status="Recording controller input...";
-  if (!state.game_started) {
-    state.game_started=true;
-    state.startup_reset_delay_frames=kStartupResetDelayFrames;
-    state.reset_frames_remaining=0;
-    state.reset_seen_by_game=false;
-    state.reset_timed_out=false;
-    state.input_trace=state.game->input_diagnostics();
-  }
+  state.replay_status="Recording from a fresh game reset...";
   state.options_open=false;
   state.paused=false;
+  state.last_playtime_tick_ns=SDL_GetTicksNS();
   state.pending_select_pulse=false;
   state.action_pressed_latch.fill(false);
 }
@@ -368,7 +367,15 @@ void run_emulated_frame(AppState& state,SDL_AudioStream* audio) {
   } else {
     input=make_input(state);
   }
-  if (state.recording) state.replay_frames.push_back(input);
+  if (state.recording) {
+    if (state.replay_frames.size()<1000000U) {
+      state.replay_frames.push_back(input);
+    } else {
+      state.recording=false;
+      save_input_replay(state);
+      state.replay_status="Recording reached the one-million-frame limit and was saved.";
+    }
+  }
   state.game->run_frame(input);
   update_session_stats(state);
   advance_reset_sequence(state);
@@ -827,10 +834,6 @@ void draw_options(AppState& state) {
         ImGui::Separator();
         ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
       }
-      if(!state.runtime_error.empty()) {
-        ImGui::Separator();
-        ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
-      }
       ImGui::EndTabItem();
     }
     ImGui::EndTabBar();
@@ -995,7 +998,10 @@ int main() {
             state.pending_select_pulse=true;
           }
           if (event.key.key==SDLK_F2) restart_game(state);
-          if(event.key.key==SDLK_F3) state.settings.show_performance=!state.settings.show_performance;
+          if(event.key.key==SDLK_F3) {
+            state.settings.show_performance=!state.settings.show_performance;
+            save_settings(state);
+          }
           if(event.key.key==SDLK_F5) {
             if(state.recording) {
               state.recording=false;
@@ -1184,7 +1190,9 @@ int main() {
     SDL_Delay(1);
   }
 
-  update_session_stats(state);
+  const auto shutdown_now=SDL_GetTicksNS();
+  if(!state.paused&&state.last_playtime_tick_ns!=0&&shutdown_now>=state.last_playtime_tick_ns)
+    state.playtime_ns+=shutdown_now-state.last_playtime_tick_ns;
   if (state.recording) save_input_replay(state);
   save_settings(state);
   if (state.gamepad) SDL_CloseGamepad(state.gamepad);
