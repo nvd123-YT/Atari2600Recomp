@@ -192,30 +192,57 @@ std::string make_manifest(const Cartridge& cartridge,const RomAnalysis& analysis
 
 std::string make_readme(const std::string& title,const Cartridge& cartridge) {
   std::ostringstream out;
-  out << "# " << title << " (Native Recompilation)\n\n"
-      << "This repository contains generated native C++ blocks and a standalone SDL3 game launcher. "
-      << "It does not require Atari 2600 Recomp to be installed at runtime.\n\n"
-      << "## Build\n\n"
-      << "Requirements: CMake 3.24+, C++20 compiler and Git. SDL3 is fetched at a pinned version "
-      << "when a suitable system package is unavailable.\n\n"
-      << "    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release\n"
-      << "    cmake --build build --config Release --parallel\n"
-      << "    ctest --test-dir build -C Release --output-on-failure\n\n"
-      << "Run the generated game-launcher executable (or app bundle on macOS).\n\n"
-      << "## Default controls\n\n"
-      << "- Joystick 1: arrow keys + Space; joystick 2: WASD + F.\n"
-      << "- Joystick buttons and keyboard keys are remappable in Options (Escape).\n"
-      << "- Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.\n"
-      << "- F2 resets; F11 toggles fullscreen; Options includes display scaling, filtering, scanlines and audio volume.\n\n"
-      << "## Provenance\n\n"
-      << "- ROM SHA-256: " << cartridge.sha256 << "\n"
+  out << "# " << title << " (Native Recompilation)\n\n";
+  out << R"README(
+This repository contains generated native C++ blocks and a standalone SDL3 game launcher. It does not require Atari 2600 Recomp to be installed at runtime.
+
+## Build a native executable
+
+Requirements: CMake 3.24+, a C++20 compiler/toolchain, Git, and internet access for the first configure when pinned dependencies are not already installed. The project fetches pinned SDL3 and Dear ImGui versions when suitable installed packages are not available.
+
+Open a terminal in this exported project folder and run:
+
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+~~~
+
+The build compiles the generated game, runtime, and launcher into a native executable for the current host. Start it with:
+
+- Linux: ./build/game-launcher
+- macOS: open build/game-launcher.app
+- Windows with the standard Visual Studio generator: build/Release/game-launcher.exe
+
+To stage an installable application separately, run:
+
+~~~sh
+cmake --install build --config Release --prefix dist
+~~~
+
+The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launcher.exe on Windows, and dist/game-launcher.app on macOS.
+
+## Controls
+
+- Joystick 1: arrow keys + Space; joystick 2: WASD + F.
+- Keyboard keys and gamepad buttons are remappable in Options (Escape).
+- Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.
+- F2 resets; F11 toggles fullscreen. Options includes display scaling, filtering, scanlines, and audio volume.
+
+## Compatibility note
+
+A successful build confirms that the generated source and launcher compile; it does not certify full gameplay compatibility. The native runtime stops with an error if execution reaches a program counter that has no generated block. Test the actual game, expected controller, graphics, sound, reset behavior, and sustained play.
+
+## Provenance
+
+- ROM SHA-256: )README";
+  out << cartridge.sha256 << "\n"
       << "- The original ROM file is not included; read-only cartridge data is embedded as generated C++.\n\n"
       << "## Distribution notice\n\n"
       << "Generated native code and embedded cartridge data can be derived from copyrighted games. "
       << "Only publish this repository when you hold the necessary distribution rights.\n";
   return out.str();
 }
-
 
 std::string make_source_map(const RomAnalysis& analysis) {
   std::map<std::uint16_t,std::uint16_t> block_for_instruction;
