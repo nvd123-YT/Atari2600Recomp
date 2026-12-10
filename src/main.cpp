@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cmath>
 #include <filesystem>
 #include <iterator>
 #include <fstream>
@@ -69,6 +70,8 @@ struct AppState {
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
   std::array<SDL_GamepadAxis,4> paddle_axes{};
   std::array<bool,kKeyboardActionCount> key_down{};
+  // Preserve taps that begin and end between two emulated 60 Hz frames.
+  std::array<bool,kKeyboardActionCount> action_pressed_latch{};
   std::array<bool,kGamepadActionCount> button_down{};
   std::array<Sint16,SDL_GAMEPAD_AXIS_COUNT> axis_values{};
   std::array<std::uint8_t,4> paddle_values{128,128,128,128};
@@ -76,6 +79,13 @@ struct AppState {
   int capture_button_action{-1};
   bool loaded{false};
   bool playing{false};
+  bool preview_started{false};
+  std::uint32_t startup_reset_delay_frames{};
+  std::uint32_t reset_frames_remaining{};
+  std::uint64_t reset_asserted_reads_before{};
+  bool reset_seen_by_game{false};
+  bool reset_timed_out{false};
+  atari2600::InputDiagnostics input_trace{};
   std::mutex export_mutex;
   bool export_folder_ready{false};
   std::filesystem::path export_parent_folder;
@@ -189,12 +199,18 @@ const char* gamepad_axis_name(SDL_GamepadAxis axis) {
   }
 }
 
-bool action_down(const AppState& state,std::size_t action) {
-  return state.key_down[action] ||
-      (action<state.button_down.size() && state.button_down[action]);
+bool action_down(const AppState& state,std::size_t action,const bool* physical_keys) {
+  const SDL_Scancode scancode=SDL_GetScancodeFromKey(state.keys[action],nullptr);
+  const bool polled_key=physical_keys && scancode>SDL_SCANCODE_UNKNOWN &&
+      scancode<SDL_SCANCODE_COUNT && physical_keys[scancode];
+  const bool keyboard=state.key_down[action] || state.action_pressed_latch[action] || polled_key;
+  const bool gamepad=action<state.buttons.size() && state.gamepad &&
+      (state.button_down[action] || SDL_GetGamepadButton(state.gamepad,state.buttons[action]));
+  return keyboard || gamepad;
 }
 
 void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
+  const bool* physical_keys=SDL_GetKeyboardState(nullptr);
   const auto axis = [&state](SDL_GamepadAxis selected) -> Sint16 {
     if (state.gamepad==nullptr) return 0;
     return SDL_GetGamepadAxis(state.gamepad,selected);
@@ -204,20 +220,24 @@ void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
   };
 
   atari2600::JoystickState player0{
-      action_down(state,P0Up) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),true),
-      action_down(state,P0Down) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),false),
-      action_down(state,P0Left) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),true),
-      action_down(state,P0Right) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),false),
-      action_down(state,P0Fire)};
+      action_down(state,P0Up,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),true),
+      action_down(state,P0Down,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),false),
+      action_down(state,P0Left,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),true),
+      action_down(state,P0Right,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),false),
+      action_down(state,P0Fire,physical_keys)};
   atari2600::JoystickState player1{
-      action_down(state,P1Up) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),true),
-      action_down(state,P1Down) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),false),
-      action_down(state,P1Left) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),true),
-      action_down(state,P1Right) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),false),
-      action_down(state,P1Fire)};
+      action_down(state,P1Up,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),true),
+      action_down(state,P1Down,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),false),
+      action_down(state,P1Left,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),true),
+      action_down(state,P1Right,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),false),
+      action_down(state,P1Fire,physical_keys)};
   state.machine.set_joystick(0,player0);
   state.machine.set_joystick(1,player1);
   state.machine.set_paddle_fire(0,player0.fire);
+  std::uint8_t switches=0xff;
+  if(state.reset_frames_remaining>0)
+    switches=static_cast<std::uint8_t>(switches&~0x01U);
+  state.machine.set_console_switches(switches);
   state.machine.set_paddle_fire(1,player1.fire);
 
   for (std::size_t i=0;i<state.paddle_values.size();++i) {
@@ -236,14 +256,81 @@ void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
     if (nudge_keyboard_paddles) {
       const auto decrease=10U+i*2U;
       const auto increase=decrease+1U;
-      if (state.key_down[decrease] != state.key_down[increase]) {
-        const int delta=state.key_down[increase] ? 4 : -4;
+      const bool decrease_down=action_down(state,decrease,physical_keys);
+      const bool increase_down=action_down(state,increase,physical_keys);
+      if (decrease_down != increase_down) {
+        const int delta=increase_down ? 4 : -4;
         state.paddle_values[i]=static_cast<std::uint8_t>(
             std::clamp(static_cast<int>(state.paddle_values[i])+delta,0,255));
       }
     }
     state.machine.set_paddle(static_cast<unsigned>(i),state.paddle_values[i]);
   }
+}
+
+void request_console_reset(AppState& state) {
+  state.reset_asserted_reads_before=state.machine.input_diagnostics().reset_asserted_reads;
+  state.reset_seen_by_game=false;
+  state.reset_timed_out=false;
+  state.reset_frames_remaining=180;
+}
+
+void schedule_startup_reset(AppState& state) {
+  state.preview_started=true;
+  state.startup_reset_delay_frames=60;
+  state.reset_frames_remaining=0;
+  state.reset_seen_by_game=false;
+  state.reset_timed_out=false;
+  state.input_trace=state.machine.input_diagnostics();
+}
+
+void restart_preview(AppState& state) {
+  if(!state.loaded) return;
+  state.machine.reset();
+  state.playing=true;
+  state.runtime_error.clear();
+  state.action_pressed_latch.fill(false);
+  state.key_down.fill(false);
+  state.button_down.fill(false);
+  schedule_startup_reset(state);
+}
+
+void advance_reset_sequence(AppState& state) {
+  state.input_trace=state.machine.input_diagnostics();
+  if(state.reset_frames_remaining>0) {
+    if(state.input_trace.reset_asserted_reads>state.reset_asserted_reads_before) {
+      state.reset_seen_by_game=true;
+      if(state.reset_frames_remaining>8U) state.reset_frames_remaining=8U;
+    }
+    --state.reset_frames_remaining;
+    if(state.reset_frames_remaining==0&&!state.reset_seen_by_game)
+      state.reset_timed_out=true;
+  } else if(state.startup_reset_delay_frames>0) {
+    --state.startup_reset_delay_frames;
+    if(state.startup_reset_delay_frames==0) request_console_reset(state);
+  }
+}
+
+void apply_display_scaling(SDL_Window* window,SDL_Renderer* renderer,
+                           const ImGuiStyle& base_style,float base_font_scale) {
+  int window_width=0,window_height=0,pixel_width=0,pixel_height=0;
+  SDL_GetWindowSize(window,&window_width,&window_height);
+  SDL_GetWindowSizeInPixels(window,&pixel_width,&pixel_height);
+  float density_x=window_width>0?static_cast<float>(pixel_width)/static_cast<float>(window_width):1.0F;
+  float density_y=window_height>0?static_cast<float>(pixel_height)/static_cast<float>(window_height):1.0F;
+  if(!std::isfinite(density_x)||density_x<=0.0F) density_x=1.0F;
+  if(!std::isfinite(density_y)||density_y<=0.0F) density_y=1.0F;
+  const float pixel_density=std::sqrt(density_x*density_y);
+  if(!SDL_SetRenderScale(renderer,density_x,density_y))
+    SDL_Log("Could not apply renderer scale %.3f x %.3f: %s",density_x,density_y,SDL_GetError());
+  float display_scale=SDL_GetWindowDisplayScale(window);
+  if(!std::isfinite(display_scale)||display_scale<=0.0F) display_scale=pixel_density;
+  const float content_scale=display_scale/pixel_density;
+  ImGui::GetStyle()=base_style;
+  ImGui::GetStyle().ScaleAllSizes(content_scale);
+  ImGui::GetIO().FontGlobalScale=base_font_scale*content_scale;
+  SDL_Log("Workbench scale: window=%dx%d pixels=%dx%d renderer=%.3f x %.3f UI=%.3f",
+    window_width,window_height,pixel_width,pixel_height,density_x,density_y,content_scale);
 }
 
 void queue_audio(SDL_AudioStream* stream,atari2600::AtariMachine& machine) {
@@ -276,6 +363,12 @@ void SDLCALL on_file_selected(void* userdata,const char* const* files,int) {
   state.runtime_error.clear();
   state.loaded=true;
   state.playing=false;
+  state.preview_started=false;
+  state.startup_reset_delay_frames=0;
+  state.reset_frames_remaining=0;
+  state.reset_seen_by_game=false;
+  state.reset_timed_out=false;
+  state.input_trace=state.machine.input_diagnostics();
 }
 
 
@@ -411,19 +504,18 @@ int main() {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::StyleColorsDark();
-  const float ui_scale=std::clamp(SDL_GetWindowDisplayScale(window),1.0F,1.5F);
   ImGuiStyle& style=ImGui::GetStyle();
-  style.ScaleAllSizes(ui_scale);
-  style.WindowPadding=ImVec2(18.0F*ui_scale,14.0F*ui_scale);
-  style.FramePadding=ImVec2(12.0F*ui_scale,8.0F*ui_scale);
-  style.ItemSpacing=ImVec2(10.0F*ui_scale,9.0F*ui_scale);
-  style.WindowRounding=10.0F*ui_scale;
-  style.ChildRounding=8.0F*ui_scale;
-  style.FrameRounding=6.0F*ui_scale;
-  style.PopupRounding=6.0F*ui_scale;
-  style.ScrollbarRounding=8.0F*ui_scale;
-  ImGui::GetIO().FontGlobalScale=ui_scale;
-  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  style.WindowPadding=ImVec2(18.0F,14.0F);
+  style.FramePadding=ImVec2(12.0F,8.0F);
+  style.ItemSpacing=ImVec2(10.0F,9.0F);
+  style.WindowRounding=10.0F;
+  style.ChildRounding=8.0F;
+  style.FrameRounding=6.0F;
+  style.PopupRounding=6.0F;
+  style.ScrollbarRounding=8.0F;
+  const ImGuiStyle base_style=style;
+  constexpr float base_font_scale=1.0F;
+  // Keyboard input belongs to the game and remapping controls, not ImGui navigation.
   if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
     ImGui::DestroyContext();
@@ -434,6 +526,8 @@ int main() {
     SDL_Quit();
     return 1;
   }
+
+  apply_display_scaling(window,renderer,base_style,base_font_scale);
 
   AppState state;
   load_controls(state);
@@ -473,20 +567,34 @@ int main() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       ImGui_ImplSDL3_ProcessEvent(&event);
+      if(event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
+         event.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
+        apply_display_scaling(window,renderer,base_style,base_font_scale);
       if (event.type==SDL_EVENT_QUIT) running=false;
 
       if (event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) {
         const bool pressed=event.type==SDL_EVENT_KEY_DOWN;
+        if(pressed&&!event.key.repeat&&state.capture_key_action<0&&
+           event.key.key==SDLK_F2&&state.loaded) restart_preview(state);
         if (pressed && !event.key.repeat && state.capture_key_action>=0) {
           state.keys[static_cast<std::size_t>(state.capture_key_action)]=event.key.key;
           state.capture_key_action=-1;
           state.key_down.fill(false);
+          state.action_pressed_latch.fill(false);
           save_controls(state);
         } else if (!event.key.repeat || !pressed) {
           for (std::size_t i=0;i<state.keys.size();++i) {
-            if (state.keys[i]==event.key.key) state.key_down[i]=pressed;
+            if (state.keys[i]!=event.key.key) continue;
+            state.key_down[i]=pressed;
+            if (pressed && state.playing) state.action_pressed_latch[i]=true;
           }
         }
+      }
+      if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
+        state.key_down.fill(false);
+        state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+        state.axis_values.fill(0);
       }
 
       if (event.type==SDL_EVENT_GAMEPAD_ADDED && state.gamepad==nullptr) {
@@ -505,10 +613,13 @@ int main() {
           state.buttons[static_cast<std::size_t>(state.capture_button_action)]=button;
           state.capture_button_action=-1;
           state.button_down.fill(false);
+          state.action_pressed_latch.fill(false);
           save_controls(state);
         } else {
           for (std::size_t i=0;i<state.buttons.size();++i) {
-            if (state.buttons[i]==button) state.button_down[i]=pressed;
+            if (state.buttons[i]!=button) continue;
+            state.button_down[i]=pressed;
+            if (pressed && state.playing) state.action_pressed_latch[i]=true;
           }
         }
       } else if (event.type==SDL_EVENT_GAMEPAD_AXIS_MOTION) {
@@ -523,12 +634,16 @@ int main() {
     if (state.loaded && state.playing && now>=next_frame_deadline) {
       refresh_controller_inputs(state,true);
       const auto run=state.machine.run_frame();
+      advance_reset_sequence(state);
+      state.action_pressed_latch.fill(false);
       queue_audio(audio_stream,state.machine);
       if (!run.ok) { state.runtime_error=run.error; state.playing=false; }
       next_frame_deadline=now+frame_period_ns;
     } else if (state.loaded && request_frame_step) {
       refresh_controller_inputs(state,true);
       const auto run=state.machine.run_frame();
+      advance_reset_sequence(state);
+      state.action_pressed_latch.fill(false);
       queue_audio(audio_stream,state.machine);
       if (!run.ok) { state.runtime_error=run.error; state.playing=false; }
       request_frame_step=false;
@@ -561,13 +676,14 @@ int main() {
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.loaded);
     if (ImGui::Button(state.playing ? "Pause Preview" : "Run Preview",ImVec2(150,36))) {
+      if(!state.playing&&!state.preview_started) schedule_startup_reset(state);
       state.playing=!state.playing;
+      if (state.playing) state.action_pressed_latch.fill(false);
       next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
     if (ImGui::Button("Reset",ImVec2(100,36))) {
-      state.machine.reset();
-      state.runtime_error.clear();
+      restart_preview(state);
       next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
@@ -620,6 +736,13 @@ int main() {
       ImGui::TextColored(ImVec4(1.0F,0.55F,0.28F,1.0F),"Runtime error");
       ImGui::TextWrapped("%s",state.runtime_error.c_str());
     }
+    if(state.reset_frames_remaining>0)
+      ImGui::TextDisabled("Atari RESET switch asserted; waiting for a game SWCHB read.");
+    else if(state.startup_reset_delay_frames>0)
+      ImGui::TextDisabled("Startup reset scheduled after ROM initialization.");
+    else if(state.reset_timed_out)
+      ImGui::TextColored(ImVec4(1.0F,0.55F,0.28F,1.0F),
+        "The cartridge did not read the Atari RESET switch during the pulse.");
     if (!export_status_to_show.empty()) {
       ImGui::Separator();
       ImGui::TextDisabled("EXPORT");
@@ -649,7 +772,13 @@ int main() {
       const float offset_y=std::max(0.0F,(image_area_height-height)*0.5F);
       ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX()+offset_x,
                                  ImGui::GetCursorPosY()+offset_y));
-      ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height));
+      const float uv_top=static_cast<float>(atari2600::AtariMachine::NtscFirstVisibleLine)/
+          static_cast<float>(atari2600::AtariMachine::NtscHeight);
+      const float uv_bottom=static_cast<float>(atari2600::AtariMachine::NtscFirstVisibleLine+
+          atari2600::AtariMachine::NtscVisibleHeight)/
+          static_cast<float>(atari2600::AtariMachine::NtscHeight);
+      ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height),
+                   ImVec2(0.0F,uv_top),ImVec2(1.0F,uv_bottom));
       const auto& cpu=state.machine.cpu_state();
       ImGui::Separator();
       ImGui::Text("PC $%04X    A $%02X    X $%02X    Y $%02X    SP $%02X    P $%02X",

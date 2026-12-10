@@ -28,9 +28,9 @@ int main() {
 
   const auto frame=game->video_frame();
   assert(frame.width==160);
-  assert(frame.height==262);
+  assert(frame.height==192);
   assert(frame.pitch_bytes==160U*sizeof(std::uint32_t));
-  assert(frame.argb_pixels.size()==160U*262U);
+  assert(frame.argb_pixels.size()==160U*192U);
   const auto visible=std::count_if(frame.argb_pixels.begin(),frame.argb_pixels.end(),
       [](std::uint32_t pixel) { return pixel!=0xff000000U; });
   assert(visible>1000);

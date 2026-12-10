@@ -1,27 +1,124 @@
-name: Release packages
+name: Atari 2600 Recomp Build and Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version bump when no exact version is supplied
+        required: true
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: Exact version override (for example 0.3.0). Leave blank to calculate it.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
 
+concurrency:
+  group: atari2600-release
+  cancel-in-progress: false
+
 jobs:
-  package:
-    name: Package ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-26, windows-2022]
-    runs-on: ${{ matrix.os }}
+  version:
+    name: Calculate next release version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Calculate semantic version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_OVERRIDE: ${{ github.event.inputs.version }}
+          BUMP_TYPE: ${{ github.event.inputs.bump || 'patch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+$'
+          override="$VERSION_OVERRIDE"
+
+          if [[ -n "$override" ]]; then
+            if [[ ! "$override" =~ $semver_re ]]; then
+              echo "::error::Invalid version '$override'. Expected MAJOR.MINOR.PATCH (without a leading v)."
+              exit 1
+            fi
+            version="$override"
+            echo "Using explicitly requested version $version."
+          else
+            latest_tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+
+            if [[ -z "$latest_tag" ]]; then
+              # The first release adopts the version already declared by CMake.
+              version="$(sed -nE 's/^project\(Atari2600Recomp VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n 1)"
+              if [[ -z "$version" ]]; then
+                version="0.2.0"
+              fi
+              echo "No previous release tag found; using the project baseline $version."
+            else
+              latest="$(printf '%s' "$latest_tag" | cut -c 2-)"
+              IFS='.' read -r major minor patch <<< "$latest"
+              major=$((10#$major))
+              minor=$((10#$minor))
+              patch=$((10#$patch))
+
+              case "$BUMP_TYPE" in
+                major)
+                  major=$((major + 1))
+                  minor=0
+                  patch=0
+                  ;;
+                minor)
+                  minor=$((minor + 1))
+                  patch=0
+                  ;;
+                patch)
+                  patch=$((patch + 1))
+                  ;;
+                *)
+                  echo "::error::Unsupported bump type '$BUMP_TYPE'."
+                  exit 1
+                  ;;
+              esac
+              version="$major.$minor.$patch"
+              echo "Calculated $BUMP_TYPE release after $latest_tag: v$version."
+            fi
+          fi
+
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. Choose a new version."
+            exit 1
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Release version"
+            echo
+            echo "**$tag**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  linux:
+    name: Linux x86_64 GUI and CLI packages
+    needs: version
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Linux desktop build dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -32,49 +129,258 @@ jobs:
             libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev \
             libxss-dev libxcursor-dev
 
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Configure, build, and test GUI
+        run: |
+          cmake -S . -B build-gui -DCMAKE_BUILD_TYPE=Release -DATARI2600_BUILD_GUI=ON -DATARI2600_BUILD_TESTS=ON
+          cmake --build build-gui --config Release --parallel 2
+          ctest --test-dir build-gui -C Release --output-on-failure
 
-      - name: Build
-        run: cmake --build build --config Release --parallel 2
+      - name: Build headless CLI and install both packages
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release -DATARI2600_BUILD_GUI=OFF -DATARI2600_BUILD_TESTS=OFF
+          cmake --build build-cli --config Release --parallel 2
+          mkdir -p dist
+          cmake --install build-gui --prefix "$RUNNER_TEMP/atari-gui"
+          cmake --install build-cli --prefix "$RUNNER_TEMP/atari-cli"
+          "$RUNNER_TEMP/atari-cli/bin/atari2600-cli" help
 
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Verify relocated CLI project export
+        run: |
+          cmake \
+            -DINSTALL_PREFIX="$RUNNER_TEMP/atari-cli" \
+            -DBIN_DIR=bin \
+            -DWORK_DIR="$RUNNER_TEMP/installed-cli-smoke" \
+            -DBUILD_DIR=build-gui \
+            -P tests/verify_installed_export.cmake
 
-      - name: Install
-        run: cmake --install build --prefix staging
+      - name: Create Linux GUI AppImage and CLI archive
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APPDIR="$RUNNER_TEMP/Atari2600Recomp.AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \
+            "$APPDIR/usr/share/icons/hicolor/scalable/apps" dist/cli-package/bin
 
-      - name: Create Linux archive
-        if: runner.os == 'Linux'
-        run: tar -czf Atari2600Recomp-linux-${{ runner.arch }}.tar.gz -C staging .
+          cp "$RUNNER_TEMP/atari-gui/bin/atari2600-gui" "$APPDIR/usr/bin/atari2600-gui"
+          cp -a "$RUNNER_TEMP/atari-gui/share/atari2600recomp" "$APPDIR/usr/share/atari2600recomp"
 
-      - name: Create macOS archive
-        if: runner.os == 'macOS'
-        run: ditto -c -k --sequesterRsrc --keepParent staging Atari2600Recomp-macos-${{ runner.arch }}.zip
+          cat > "$APPDIR/usr/share/applications/atari2600recomp.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Atari 2600 Recomp
+          Comment=Atari 2600 recompilation and development suite
+          Exec=atari2600-gui
+          Icon=atari2600recomp
+          Categories=Development;Game;
+          Terminal=false
+          EOF
 
-      - name: Create Windows archive
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Compress-Archive -Path staging\* -DestinationPath Atari2600Recomp-windows-${{ runner.arch }}.zip
+          cat > "$APPDIR/usr/share/icons/hicolor/scalable/apps/atari2600recomp.svg" <<'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+            <rect width="256" height="256" rx="42" fill="#252b46"/>
+            <rect x="30" y="30" width="196" height="196" rx="24" fill="#e76f32"/>
+            <path d="M70 174 111 78h34l41 96h-34l-8-21h-36l-8 21zm47-48h18l-9-25z" fill="#fff"/>
+          </svg>
+          EOF
 
-      - name: Upload package
-        uses: actions/upload-artifact@v4
+          curl -fsSL --retry 3 \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            -o "$RUNNER_TEMP/linuxdeploy.AppImage"
+          chmod +x "$RUNNER_TEMP/linuxdeploy.AppImage"
+          (
+            cd dist
+            APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/linuxdeploy.AppImage" \
+              --appdir "$APPDIR" \
+              --executable "$APPDIR/usr/bin/atari2600-gui" \
+              --desktop-file "$APPDIR/usr/share/applications/atari2600recomp.desktop" \
+              --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/atari2600recomp.svg" \
+              --output appimage
+          )
+          appimage="$(find dist -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          test -n "$appimage"
+          mv "$appimage" "dist/Atari2600Recomp-v$VERSION-linux-x86_64-GUI.AppImage"
+
+          cp "$RUNNER_TEMP/atari-cli/bin/atari2600-cli" dist/cli-package/bin/
+          mkdir -p dist/cli-package/share
+          cp -a "$RUNNER_TEMP/atari-cli/share/atari2600recomp" dist/cli-package/share/
+          tar -C dist/cli-package -czf "dist/Atari2600Recomp-v$VERSION-linux-x86_64-CLI.tar.gz" .
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ runner.os }}-${{ runner.arch }}
-          path: Atari2600Recomp-*
+          name: atari2600-linux
+          path: dist/Atari2600Recomp-*
           if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS Apple Silicon GUI and CLI packages
+    needs: version
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon runner
+        run: |
+          test "$(uname -m)" = "arm64"
+          echo "Building native Apple Silicon arm64 packages."
+
+      - name: Configure, build, and test GUI
+        run: |
+          cmake -S . -B build-gui -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DATARI2600_BUILD_GUI=ON -DATARI2600_BUILD_TESTS=ON
+          cmake --build build-gui --config Release --parallel 2
+          ctest --test-dir build-gui -C Release --output-on-failure
+
+      - name: Build headless CLI and install both packages
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DATARI2600_BUILD_GUI=OFF -DATARI2600_BUILD_TESTS=OFF
+          cmake --build build-cli --config Release --parallel 2
+          mkdir -p dist
+          cmake --install build-gui --prefix "$RUNNER_TEMP/atari-gui"
+          cmake --install build-cli --prefix "$RUNNER_TEMP/atari-cli"
+          "$RUNNER_TEMP/atari-cli/bin/atari2600-cli" help
+
+      - name: Verify relocated CLI project export
+        run: |
+          cmake \
+            -DINSTALL_PREFIX="$RUNNER_TEMP/atari-cli" \
+            -DBIN_DIR=bin \
+            -DWORK_DIR="$RUNNER_TEMP/installed-cli-smoke" \
+            -DBUILD_DIR=build-gui \
+            -P tests/verify_installed_export.cmake
+
+      - name: Create macOS GUI DMG/ZIP and CLI ZIP
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find "$RUNNER_TEMP/atari-gui" -maxdepth 2 -type d -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "::error::CMake install did not produce the GUI .app bundle."
+            find "$RUNNER_TEMP/atari-gui" -maxdepth 3 -print
+            exit 1
+          fi
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" \
+            "dist/Atari2600Recomp-v$VERSION-macos-arm64-GUI.zip"
+          hdiutil create -volname "Atari 2600 Recomp" \
+            -srcfolder "$APP_PATH" -ov -format UDZO \
+            "dist/Atari2600Recomp-v$VERSION-macos-arm64-GUI.dmg"
+
+          mkdir -p "$RUNNER_TEMP/atari-cli-package/bin" "$RUNNER_TEMP/atari-cli-package/share"
+          cp "$RUNNER_TEMP/atari-cli/bin/atari2600-cli" "$RUNNER_TEMP/atari-cli-package/bin/"
+          cp -a "$RUNNER_TEMP/atari-cli/share/atari2600recomp" "$RUNNER_TEMP/atari-cli-package/share/"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/atari-cli-package" \
+            "dist/Atari2600Recomp-v$VERSION-macos-arm64-CLI.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atari2600-macos-arm64
+          path: dist/Atari2600Recomp-*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows x64 GUI and CLI packages
+    needs: version
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure, build, and test GUI
+        shell: pwsh
+        run: |
+          cmake -S . -B build-gui -A x64 -DATARI2600_BUILD_GUI=ON -DATARI2600_BUILD_TESTS=ON
+          cmake --build build-gui --config Release --parallel 2
+          ctest --test-dir build-gui -C Release --output-on-failure
+
+      - name: Build headless CLI and install both packages
+        shell: pwsh
+        run: |
+          cmake -S . -B build-cli -A x64 -DATARI2600_BUILD_GUI=OFF -DATARI2600_BUILD_TESTS=OFF
+          cmake --build build-cli --config Release --parallel 2
+          $guiStage = Join-Path $env:RUNNER_TEMP "atari-gui"
+          $cliStage = Join-Path $env:RUNNER_TEMP "atari-cli"
+          New-Item -ItemType Directory -Force -Path $guiStage, $cliStage, "dist" | Out-Null
+          cmake --install build-gui --config Release --prefix "$guiStage"
+          cmake --install build-cli --config Release --prefix "$cliStage"
+          $cliExe = Join-Path $cliStage "bin/atari2600-cli.exe"
+          if (-not (Test-Path $cliExe)) { throw "Installed CLI executable is missing: $cliExe" }
+          & $cliExe help
+          "GUI_STAGE=$guiStage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CLI_STAGE=$cliStage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Verify relocated CLI project export
+        shell: pwsh
+        run: |
+          cmake "-DINSTALL_PREFIX=$env:CLI_STAGE" -DBIN_DIR=bin "-DWORK_DIR=$env:RUNNER_TEMP/installed-cli-smoke" -DBUILD_DIR=build-gui -P tests/verify_installed_export.cmake
+
+      - name: Create Windows GUI and CLI ZIP packages
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: pwsh
+        run: |
+          $guiPackage = Join-Path $env:RUNNER_TEMP "atari-gui-package"
+          $cliPackage = Join-Path $env:RUNNER_TEMP "atari-cli-package"
+          $guiResources = Join-Path $env:GUI_STAGE "share/atari2600recomp"
+          $cliResources = Join-Path $env:CLI_STAGE "share/atari2600recomp"
+          New-Item -ItemType Directory -Force -Path (Join-Path $guiPackage "bin"), (Join-Path $guiPackage "share"), (Join-Path $cliPackage "bin"), (Join-Path $cliPackage "share") | Out-Null
+          Copy-Item (Join-Path $env:GUI_STAGE "bin/atari2600-gui.exe") (Join-Path $guiPackage "bin/atari2600-gui.exe")
+          Copy-Item -Recurse $guiResources (Join-Path $guiPackage "share/atari2600recomp")
+          Copy-Item (Join-Path $env:CLI_STAGE "bin/atari2600-cli.exe") (Join-Path $cliPackage "bin/atari2600-cli.exe")
+          Copy-Item -Recurse $cliResources (Join-Path $cliPackage "share/atari2600recomp")
+          Compress-Archive -Path (Join-Path $guiPackage "*") -DestinationPath "dist/Atari2600Recomp-v$env:VERSION-windows-x64-GUI.zip" -Force
+          Compress-Archive -Path (Join-Path $cliPackage "*") -DestinationPath "dist/Atari2600Recomp-v$env:VERSION-windows-x64-CLI.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atari2600-windows-x64
+          path: dist/Atari2600Recomp-*
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
-    needs: package
+    name: Publish versioned GitHub Release
+    if: github.ref == 'refs/heads/main'
+    needs: [version, linux, macos, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download all GUI and CLI packages
+        uses: actions/download-artifact@v4
         with:
-          pattern: package-*
+          pattern: atari2600-*
           path: release-assets
           merge-multiple: true
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release-assets/*
-          generate_release_notes: true
+
+      - name: Generate checksums and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$(find release-assets -maxdepth 1 -type f -print -quit)"
+          (
+            cd release-assets
+            sha256sum * > SHA256SUMS.txt
+          )
+          notes="$(cat <<'EOF'
+          Cross-platform Atari 2600 Recomp release.
+
+          Separate GUI and headless CLI downloads are provided for Linux, Apple Silicon macOS, and Windows x64. The CLI packages include the exporter templates and runtime resources required by the export-project command. The macOS GUI download includes both a DMG and ZIP.
+
+          No commercial ROM files are included. Users must provide their own legally obtained ROM images. This is an experimental recompiler; successful build and synthetic tests do not certify compatibility with every Atari 2600 game.
+          EOF
+          )"
+          gh release create "$TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Atari 2600 Recomp v$VERSION" \
+            --notes "$notes" \
+            --target "$GITHUB_SHA" \
+            --latest
+          echo "Published $TAG with separate GUI and CLI packages." >> "$GITHUB_STEP_SUMMARY"

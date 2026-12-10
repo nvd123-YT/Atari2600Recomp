@@ -27,6 +27,15 @@ struct InputState {
   bool color_pressed{};
 };
 
+struct InputDiagnostics {
+  std::uint64_t swcha_reads{};
+  std::uint64_t swchb_reads{};
+  std::uint64_t reset_asserted_reads{};
+  std::uint64_t select_asserted_reads{};
+  std::uint8_t last_swcha{0xff};
+  std::uint8_t last_swchb{0xff};
+};
+
 struct VideoFrame {
   std::uint32_t width{};
   std::uint32_t height{};
@@ -45,6 +54,7 @@ public:
   [[nodiscard]] virtual VideoFrame video_frame() const = 0;
   [[nodiscard]] virtual std::vector<float> take_audio_samples() = 0;
   [[nodiscard]] virtual std::string_view last_error() const = 0;
+  [[nodiscard]] virtual InputDiagnostics input_diagnostics() const = 0;
 };
 
 [[nodiscard]] std::unique_ptr<Game> create_game();

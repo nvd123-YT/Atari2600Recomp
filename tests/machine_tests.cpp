@@ -7,6 +7,134 @@
 #include <iterator>
 #include <utility>
 
+
+namespace {
+atari2600::AtariMachine make_test_machine() {
+  atari2600::AtariMachine machine;
+  std::vector<std::uint8_t> bytes(4096,0xea);
+  bytes[4092]=0x00;
+  bytes[4093]=0xf0;
+  auto cartridge=atari2600::parse_cartridge(std::move(bytes),"tia-video-test");
+  assert(cartridge);
+  assert(machine.load(std::move(cartridge.cartridge)));
+  return machine;
+}
+
+void advance_bus(atari2600::CpuBus& bus,std::uint64_t& cycle,unsigned count) {
+  for(unsigned i=0;i<count;++i) {
+    bus.begin_instruction(cycle);
+    bus.end_instruction(1);
+    ++cycle;
+  }
+}
+void write_bus(atari2600::CpuBus& bus,std::uint64_t& cycle,
+               std::uint16_t address,std::uint8_t value) {
+  bus.begin_instruction(cycle);
+  bus.write(address,value,0);
+  bus.end_instruction(1);
+  ++cycle;
+}
+void test_console_switch_read_diagnostics() {
+  std::vector<std::uint8_t> rom(4096,0xea);
+  const std::uint8_t program[] = {
+      0xad,0x82,0x02,       // LDA SWCHB (active-low console switches)
+      0x4c,0x00,0xf0        // JMP $F000
+  };
+  std::copy(std::begin(program),std::end(program),rom.begin());
+  rom[4092]=0x00;
+  rom[4093]=0xf0;
+  const auto parsed=atari2600::parse_cartridge(std::move(rom),"console-switch-diagnostics");
+  assert(parsed);
+  atari2600::AtariMachine machine;
+  assert(machine.load(parsed.cartridge));
+
+  machine.set_console_switches(0xfe); // Assert Atari RESET (SWCHB bit 0).
+  const auto reset_frame=machine.run_frame();
+  assert(reset_frame.ok&&reset_frame.frame_advanced);
+  const auto reset=machine.input_diagnostics();
+  assert(reset.swchb_reads>0);
+  assert(reset.reset_asserted_reads>0);
+  assert((reset.last_swchb&0x01U)==0U);
+
+  machine.set_console_switches(0xff);
+  const auto released_frame=machine.run_frame();
+  assert(released_frame.ok&&released_frame.frame_advanced);
+  const auto released=machine.input_diagnostics();
+  assert(released.swchb_reads>reset.swchb_reads);
+  assert(released.reset_asserted_reads==reset.reset_asserted_reads);
+  assert((released.last_swchb&0x01U)!=0U);
+}
+
+void test_ntsc_palette_lookup() {
+  auto machine=make_test_machine();
+  auto& bus=machine.native_cpu_bus();
+  auto cycle=machine.cpu_cycles();
+  // TIA color $1E is bright yellow in the standard NTSC palette.
+  write_bus(bus,cycle,0x0009,0x1e);
+  advance_bus(bus,cycle,40);
+  assert(machine.framebuffer()[60]==0xfffcfc54U);
+}
+void test_vertical_delay_latch() {
+  auto machine=make_test_machine();
+  auto& bus=machine.native_cpu_bus();
+  auto cycle=machine.cpu_cycles();
+  write_bus(bus,cycle,0x0009,0x00); // Black background.
+  write_bus(bus,cycle,0x0006,0x0e); // Bright neutral player 0.
+  write_bus(bus,cycle,0x0025,0x01); // VDELP0 selects the delayed latch.
+  write_bus(bus,cycle,0x001b,0x80); // GRP0: leftmost bit on.
+  write_bus(bus,cycle,0x001c,0x00); // GRP1 strobe transfers GRP0 to delayed P0.
+  write_bus(bus,cycle,0x001b,0x00); // New GRP0 changes; delayed P0 remains 0x80.
+  advance_bus(bus,cycle,24);
+  assert(machine.framebuffer()[40]==0xffecececU);
+}
+void test_hmove_blanks_only_eight_pixels() {
+  auto machine=make_test_machine();
+  auto& bus=machine.native_cpu_bus();
+  auto cycle=machine.cpu_cycles();
+  write_bus(bus,cycle,0x0009,0x0e); // Bright neutral NTSC background.
+  write_bus(bus,cycle,0x002a,0x00); // HMOVE.
+  advance_bus(bus,cycle,68);
+  const auto pixels=machine.framebuffer();
+  assert(pixels[0]==0xff000000U);
+  assert(pixels[7]==0xff000000U);
+  assert(pixels[8]==0xffecececU);
+  assert(pixels[159]==0xffecececU);
+}
+void test_vsync_frame_sync_and_visible_picture() {
+  auto machine=make_test_machine();
+  auto& bus=machine.native_cpu_bus();
+  auto cycle=machine.cpu_cycles();
+  const auto align_to_scanline=[&]() {
+    const auto remainder=static_cast<unsigned>(cycle%76U);
+    if(remainder!=0U) advance_bus(bus,cycle,76U-remainder);
+  };
+  write_bus(bus,cycle,0x0009,0x0e); // Bright neutral background.
+  write_bus(bus,cycle,0x0001,0x00); // Enable picture output.
+  align_to_scanline();
+  write_bus(bus,cycle,0x0000,0x02); // Assert VSYNC at line boundary.
+  align_to_scanline();
+  advance_bus(bus,cycle,2U*76U); // Two further full VSYNC scanlines.
+  write_bus(bus,cycle,0x0000,0x00); // Falling edge starts raster line zero.
+  assert(machine.frame_count()==1U);
+  advance_bus(bus,cycle,229U*76U);
+  const auto pixels=machine.framebuffer();
+  assert(pixels[37U*160U]==0xffecececU);
+  assert(pixels[38U*160U]==0xffecececU);
+  assert(pixels[227U*160U]==0xffecececU);
+  assert(atari2600::AtariMachine::NtscFirstVisibleLine==37);
+  assert(atari2600::AtariMachine::NtscVisibleHeight==192);
+  // Once software VSYNC is active, a fixed-height fallback must not drift
+  // the frame counter independently of the cartridge's own frame pulse.
+  advance_bus(bus,cycle,262U*76U);
+  assert(machine.frame_count()==1U);
+  write_bus(bus,cycle,0x0000,0x02);
+  advance_bus(bus,cycle,3U*76U);
+  assert(machine.frame_count()==1U);
+  write_bus(bus,cycle,0x0000,0x00);
+  assert(machine.frame_count()==2U);
+}
+} // namespace
+
 int main() {
   std::vector<std::uint8_t> rom(4096,0xea);
   // Configure a tone on TIA channel 0, then set the playfield background.
@@ -125,5 +253,10 @@ int main() {
   assert(slow_colored < 1000);
   assert(fast_paddle.paddle_position(0)==0);
   assert(slow_paddle.paddle_position(0)==255);
+  test_console_switch_read_diagnostics();
+  test_ntsc_palette_lookup();
+  test_vertical_delay_latch();
+  test_hmove_blanks_only_eight_pixels();
+  test_vsync_frame_sync_and_visible_picture();
   return 0;
 }

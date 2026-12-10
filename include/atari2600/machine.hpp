@@ -26,6 +26,15 @@ struct PaddleState {
   bool fire{};
 };
 
+struct InputDiagnostics {
+  std::uint64_t swcha_reads{};
+  std::uint64_t swchb_reads{};
+  std::uint64_t reset_asserted_reads{};
+  std::uint64_t select_asserted_reads{};
+  std::uint8_t last_swcha{0xff};
+  std::uint8_t last_swchb{0xff};
+};
+
 struct MachineRunResult {
   bool ok{true};
   bool frame_advanced{false};
@@ -41,6 +50,8 @@ class AtariMachine final : private CpuBus {
 public:
   static constexpr int ScreenWidth = 160;
   static constexpr int NtscHeight = 262;
+  static constexpr int NtscFirstVisibleLine = 37;
+  static constexpr int NtscVisibleHeight = 192;
 
   AtariMachine();
   ~AtariMachine();
@@ -61,6 +72,7 @@ public:
   [[nodiscard]] std::uint64_t frame_count() const noexcept;
   [[nodiscard]] std::uint64_t cpu_cycles() const noexcept;
   [[nodiscard]] std::string_view last_error() const noexcept;
+  [[nodiscard]] InputDiagnostics input_diagnostics() const noexcept;
 
   void set_joystick(unsigned player, JoystickState state);
   // Paddle indices 0/1 are on controller port 0; 2/3 are on port 1.
