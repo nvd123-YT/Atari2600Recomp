@@ -423,7 +423,7 @@ int main() {
   style.PopupRounding=6.0F*ui_scale;
   style.ScrollbarRounding=8.0F*ui_scale;
   ImGui::GetIO().FontGlobalScale=ui_scale;
-  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  // Keyboard input belongs to the game and remapping controls, not ImGui navigation.
   if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
     ImGui::DestroyContext();
@@ -649,7 +649,13 @@ int main() {
       const float offset_y=std::max(0.0F,(image_area_height-height)*0.5F);
       ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX()+offset_x,
                                  ImGui::GetCursorPosY()+offset_y));
-      ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height));
+      const float uv_top=static_cast<float>(atari2600::AtariMachine::NtscFirstVisibleLine)/
+          static_cast<float>(atari2600::AtariMachine::NtscHeight);
+      const float uv_bottom=static_cast<float>(atari2600::AtariMachine::NtscFirstVisibleLine+
+          atari2600::AtariMachine::NtscVisibleHeight)/
+          static_cast<float>(atari2600::AtariMachine::NtscHeight);
+      ImGui::Image((ImTextureID)(intptr_t)game_texture,ImVec2(width,height),
+                   ImVec2(0.0F,uv_top),ImVec2(1.0F,uv_bottom));
       const auto& cpu=state.machine.cpu_state();
       ImGui::Separator();
       ImGui::Text("PC $%04X    A $%02X    X $%02X    Y $%02X    SP $%02X    P $%02X",
