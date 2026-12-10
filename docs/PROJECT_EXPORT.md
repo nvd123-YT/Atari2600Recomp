@@ -1,139 +1,130 @@
 # Generated game project export
 
-## Purpose
+## Current behavior
 
-The export feature creates a normal, user-owned source repository for one recompiled game. It is not a ROM-copy button, a report-only ZIP, or a project that needs Atari 2600 Recomp installed to run.
+The exporter creates a standalone **source folder** for one user-supplied game. It does not create a prebuilt executable, a ZIP archive, or a project that requires Atari 2600 Recomp to run. After export, the user builds the game into a native executable with the CMake project included in that folder.
 
-The expected workflow is:
+The exporter is available from both the GUI and CLI:
 
-1. Import a ROM the user is legally entitled to use.
-2. Analyze and recompile it successfully.
-3. Review compatibility warnings, translated blocks, and unresolved paths.
-4. Choose project name, output folder/ZIP, target platforms, optimization profile, debug information, and whether optional external assets should be copied.
-5. Generate the project locally and inspect its file list.
-6. Create an empty GitHub repository and push the exported folder using the displayed commands. The app does not need GitHub credentials or permission to create/push repositories.
+~~~sh
+atari2600-cli export-project "game.a26" --output-dir ./exports
+~~~
 
-The export action remains unavailable until actual native code generation and the standalone runtime are implemented. A placeholder project must never be presented as a successful recompilation. The standalone launcher is for the **native generated game**, not for launching the original ROM in an interpreter.
+The CLI and GUI use the same exporter. The command expects a raw 2 KiB or 4 KiB linear cartridge image and a parent output folder. It creates a game-named child folder, reports its location, and refuses to overwrite an existing destination. The original ROM file is not copied; its read-only bytes are embedded in generated C++ source.
 
-## Required export contents
+## GUI workflow
 
-Every exported project must be self-contained and include a lightweight game launcher:
+1. Open a legally obtained supported ROM image.
+2. Choose **Export Native Project**.
+3. Select the parent folder in which the generated project should be created.
+4. Open the newly created game folder and follow its README to compile the native executable.
 
-```text
-<game>-recomp/
+The export is enabled only when native code generation succeeds. Static analysis or export success does not mean a title is gameplay-certified.
+
+## CLI workflow
+
+~~~sh
+atari2600-cli info "game.a26"
+atari2600-cli analyze "game.a26" --json analysis.json
+atari2600-cli recompile "game.a26" --output-dir generated-src
+atari2600-cli export-project "game.a26" --output-dir ./exports
+~~~
+
+The recompile command is a lower-level command that writes the five native code/data and game-entry source/header files. The export-project command performs generation and assembles the complete standalone project folder, so users normally choose export-project when they want to build and run the generated game.
+
+## Exported project structure
+
+The exact number of generated native blocks depends on the ROM. A typical export contains:
+
+~~~text
+<game>-Recomp/
   README.md
+  CMakeLists.txt
+  recomp-manifest.json
   LICENSE.template
   THIRD_PARTY_NOTICES.md
-  recomp-manifest.json
-  CMakeLists.txt
-  CMakePresets.json
   .gitignore
   launcher/
     launcher_main.cpp
-    CMakeLists.txt
   include/
+    atari2600/
+      cartridge.hpp
+      cpu_state.hpp
+      hash.hpp
+      machine.hpp
+      native6507.hpp
+    generated/
+      native_blocks.hpp
+      native_game_data.hpp
     launcher/
       game_api.hpp
-    generated/
-    runtime/
   src/
     generated/
-      game_entry.cpp
-      game_data.cpp
       native_blocks.cpp
-      block_*.cpp
+      native_game_data.cpp
+      game_entry.cpp
     runtime/
-      cpu/
-      tia/
-      riot/
-      cartridge/
-      audio/
-      input/
-    platform/
+      cartridge.cpp
+      hash.cpp
+      machine.cpp
   tests/
     native_startup.cpp
-    generated_smoke_tests.cpp
-    runtime_regressions/
   reports/
-    compatibility.md
     analysis.json
-    symbols.csv
+    compatibility.md
     source-map.json
+    symbols.csv
   .github/
     workflows/
       build.yml
-```
+~~~
 
-### Exported launcher
+The project includes generated native blocks and data, the required runtime source/header files, an SDL3 launcher, game adapter, build definition, startup test, manifest, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a GitHub Actions build workflow.
 
-The launcher is a small native desktop entry point inspired by the convenience of a recompilation launcher, but intentionally much smaller in scope:
+## Build the exported game into a native executable
 
-- A standalone executable named `game-launcher` opens the generated game without the original Atari2600Recomp GUI/CLI.
-- A simple SDL3 window presents the game framebuffer with aspect-preserving scaling.
-- It provides reset, fullscreen, keyboard input, SDL gamepad input, four analog paddle channels, and audio playback where those capabilities are present in the generated runtime.
-- The generated runtime implements the small adapter in `include/launcher/game_api.hpp`; the factory is emitted in `src/generated/game_entry.cpp`.
-- CMake builds the launcher together with the generated game and required runtime sources. It fetches a pinned SDL3 version if no suitable package is installed.
-- The launcher source is copied into the exported project. It must not link back to the original tool's install directory or require the original application at runtime. The current CI test compiles generated native game files against the adapter/runtime; the directory/ZIP generator still needs to assemble the complete dependency closure into the final project.
+Exporting produces source code; it does not build the executable on the user's behalf. Requirements are CMake 3.24+, a C++20 compiler/toolchain, Git, and internet access for the first configure when pinned SDL3 and Dear ImGui dependencies are not already installed.
 
-This is a game launcher, not a second full development environment. Advanced recompilation, debugging, code analysis, and export authoring remain in the main application.
+From a terminal opened in the exported project root, run:
 
-The project must include all generated game-specific native code, every runtime source file and header it needs, required generated tables/assets, build scripts, attribution/license notices, and automated tests. It must not link to source files inside the user's Atari2600Recomp installation or assume the original app is present.
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+~~~
 
-## Manifest
+Then start the host-native output:
 
-`recomp-manifest.json` records at least:
+- Linux: **./build/game-launcher**
+- macOS: **open build/game-launcher.app**
+- Windows: **build/Release/game-launcher.exe** with the standard Visual Studio generator.
 
-- Manifest schema version and exporter version.
-- Game title and user-editable metadata.
-- Original input filename, byte count, and SHA-256.
-- Cartridge mapper, region/timing profile, and controller profile (joystick, paddle, keypad, or combinations).
-- Recompiler options, target architectures, and optimization level.
-- Native code-generation status and fallback-path count.
-- Runtime version, launcher API version, source-map format version, and test report summary.
-- Whether the export includes external artwork, documentation, or the original ROM file.
+To install/stage the result separately, run:
 
-The manifest is informational and must not contain authentication tokens, personal account information, or machine-specific absolute paths.
+~~~sh
+cmake --install build --config Release --prefix dist
+~~~
 
-## Build targets and independence
+This places the Linux executable at dist/bin/game-launcher, the Windows executable at dist/bin/game-launcher.exe, and the macOS application bundle at dist/game-launcher.app. See [Building exported games](BUILDING_EXPORTED_GAMES.md) for all platform steps and troubleshooting.
 
-- Generate CMake-based builds for Windows x64, macOS arm64/x64, and Linux x64 when selected.
-- Include a GitHub Actions workflow that builds and tests the exported project on each selected OS.
-- Include local build instructions and a simple one-command build path.
-- Build artifacts must run without the original GUI/CLI and without a separately installed Atari emulator.
-- Dependencies must either be included with the generated project or fetched at pinned versions with license notices.
-- The export must record exact tool/runtime versions so the same source can be rebuilt later.
-- The generated launcher, generated game, and runtime must be built as one standalone application target.
+The generated launcher is built together with the generated game and runtime. It provides a native window, reset/fullscreen, keyboard/gamepad controls, four paddle input channels, and audio where supported. Escape opens Options; keyboard and controller settings can be remapped. The executable does not require the original workbench to be installed.
 
-## ROM and copyright handling
+## Automated build workflow
 
-Commercial ROMs are not included in the tool's downloads or this repository. By default, project export must not copy the original cartridge file or optional box art/manuals.
+Each exported project includes .github/workflows/build.yml. When the folder is pushed to a user-owned GitHub repository, the workflow builds and runs tests on Linux, macOS, and Windows. The project itself can also be built locally with the CMake commands above.
 
-Important: leaving the raw ROM file out does not automatically make generated native code or extracted game assets free to redistribute. A generated project can still contain copyrighted game code or data. Before publishing a repository publicly, the user must have the rights needed to distribute the generated material. The UI should show this warning at export time and let the user review the included files before writing the archive.
+This per-game CI workflow is separate from the main Atari 2600 Recomp repository's GUI/CLI release workflow.
 
-## Export verification and acceptance criteria
+## Native-code and compatibility limits
 
-A completed export feature must pass all of these checks:
+The generator emits a PC-addressed dispatcher for statically recovered basic blocks, generated native instruction calls, cartridge data, and a game-entry adapter. The exported native game does not use the workbench's interpreter as its opcode execution loop.
 
-1. Generate a project from a known-good, test-licensed or original test ROM.
-2. Confirm all required files are present and no source path points back to the tool installation.
-3. Build the generated project on a clean Windows, macOS, and Linux runner for each selected target.
-4. Run its generated smoke test and a deterministic startup test.
-5. Launch the exported game using only the generated launcher and verify keyboard, gamepad, paddle and audio pathways that the title supports.
-6. Confirm the output works with the source GUI and CLI removed from the machine.
-7. Confirm the manifest and source map match the actual compiler output.
-8. Confirm a second export with identical inputs/options is reproducible apart from documented timestamps or build metadata.
-9. Confirm the default export excludes the original ROM and user data.
-10. Confirm the generated project can be initialized as a Git repository and pushed using ordinary Git commands.
+The current generator does not dynamically compile unknown blocks on demand. If runtime execution reaches a program counter with no generated native block, it reports an error and stops rather than falling back to an interpreter. Dynamic or overlapping control flow, undocumented instructions, mapper support, timing fidelity, and per-game hardware behavior remain compatibility limits.
 
-## Planned CLI counterpart
+Automated synthetic project tests verify that generated files compile, the adapter can be instantiated, frames can execute, video is returned, and supported input APIs can be called. Those tests prove the build/adapter path, not that every commercial title is playable. Real-game validation must cover boot, sustained gameplay, controller behavior, video, audio, and resets.
 
-The CLI and GUI must share the same exporter:
+## Publishing and ROM rights
 
-```sh
-atari2600-cli recompile game.a26 --name "My Game"
-atari2600-cli export-project build/My-Game --format directory
-atari2600-cli export-project build/My-Game --format zip --output My-Game-Recomp.zip
-atari2600-cli report build/My-Game --format json
-```
+The exported project is a normal source folder. Users can initialize it as a Git repository and push it to a repository they own; the exporter does not sign into GitHub or create repositories.
 
-The `export-project` command and GUI Export Native Project action create the native project folder today. ZIP output remains a later addition.
+No original ROM file is copied, but cartridge data is embedded in generated C++. Generated game code/data may still be copyrighted. Users must have distribution rights before publishing the project publicly.
