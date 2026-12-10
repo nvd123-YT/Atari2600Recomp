@@ -68,6 +68,12 @@ int main() {
     assert(contents.find("windows-2025")!=std::string::npos);
     assert(contents.find("SHA256SUMS.txt")!=std::string::npos);
     assert(contents.find("gh release create")!=std::string::npos);
+    assert(contents.find("${{ github.ref }}")!=std::string::npos);
+    assert(contents.find("${{ steps.version.outputs.version }}")!=std::string::npos);
+    assert(contents.find("${{ github.token }}")!=std::string::npos);
+    assert(contents.find("${{ needs.version.outputs.version }}")!=std::string::npos);
+    assert(contents.find("__REF__")==std::string::npos);
+    assert(contents.find("__VERSION_ENV__")==std::string::npos);
   }
   {
     std::ifstream launcher(result.project_directory/"launcher/launcher_main.cpp",std::ios::binary);
