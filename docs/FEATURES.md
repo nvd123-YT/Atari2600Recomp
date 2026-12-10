@@ -1,39 +1,52 @@
 # Product features and roadmap
 
-Atari 2600 Recomp is intended to be a useful **recompilation and game-development workbench**, not a GUI wrapper around an emulator. The GUI, CLI, generated projects, and test tools must all use the same versioned core.
+Atari 2600 Recomp is a recompilation and game-development workbench with a GUI, a headless CLI, a shared C++ core, generated native game projects, and automated tests. The reference interpreter is a development aid; exported games use generated native code.
 
 ## Product principles
 
-- **A real native recompilation:** the main output is readable, buildable host source code and a standalone game project. An emulator-only launch is not the end goal.
-- **Own your output:** export to a normal folder or ZIP, inspect every file, create a GitHub repository, and push it yourself. No account connection, cloud build service, or telemetry is required.
-- **Portable results:** exported projects build without the desktop app or CLI installed.
-- **Honest compatibility:** each title has a tested status, test ROM hash, hardware requirements, and known limitations. File-size recognition is never enough to call a game playable.
-- **Accuracy before speed:** cycle-sensitive TIA effects must work before aggressive optimization is enabled by default.
-- **ROM ownership stays with the user:** no commercial ROMs are bundled in the app, examples, CI, or releases.
+- **Native output:** generate readable host C++ and a standalone game project rather than shipping an emulator-only wrapper.
+- **User-owned projects:** export to a normal folder, inspect the files, and create/push a GitHub repository yourself. No GitHub sign-in or cloud export service is required.
+- **Independent builds:** exported projects include their launcher, runtime sources, CMake build definition, startup test, reports, and build workflow. They can be compiled without the main GUI or CLI installed.
+- **Honest compatibility:** static code generation, a successful build, or one rendered frame is not enough to call a game playable.
+- **ROM ownership stays with the user:** commercial ROM files are not bundled with the tool or its releases. Generated cartridge data may still be copyrighted.
 
 ## GUI and CLI
 
-The desktop GUI includes cartridge selection, playback/frame stepping, CPU status, and controls remapping. The remapping panel supports keyboard keys, gamepad buttons and per-paddle gamepad axis assignment; bindings are saved in the user's preferences directory.
+The desktop GUI supports cartridge selection, reference preview, Play/Pause, Reset, Step Frame, CPU status, and remappable keyboard/gamepad controls. Control settings are saved locally.
 
-The headless CLI exposes cartridge inspection, static reachable-code analysis and disassembly. The interpreter-driven `run` command is explicitly a development-only reference harness, not the final play mode. Native C++ block generation, host compilation and standalone project export remain in progress.
+The headless CLI supports help, info, validate, hash, analyze with optional JSON output, disassemble, recompile, export-project, and the interpreter-based run reference harness. The run command is for development/bring-up and is not the native exported game.
 
-## Controller hardware paths
+## Cartridge and input support
 
-- **Joystick games:** two digital joystick ports with up/down/left/right on RIOT SWCHA and fire on TIA INPT4/INPT5. Keyboard and gamepad D-pad/face-button mappings are configurable.
-- **Paddle games:** four separate analog resistance values feed TIA INPT0-INPT3 through a capacitor-charge timing model. Gamepad left/right stick axes default to the four paddles; users can select other axes. Keyboard paddle decrease/increase bindings are available for every paddle. Fire buttons are separate per port.
-- The first paddle timing implementation is approximate and requires comparison with real paddle game behavior. A future physical paddle interface is separate from keyboard/gamepad emulation.
+- Raw 2 KiB and 4 KiB linear cartridge images (.a26, .bin, .rom).
+- Two digital joystick ports using RIOT SWCHA and TIA INPT4/INPT5 fire inputs.
+- Four paddle channels using TIA INPT0-INPT3 charge-time inputs.
+- Keyboard and gamepad joystick controls, remappable keyboard keys and gamepad buttons, configurable gamepad paddle axes, and keyboard-adjustable paddle positions.
+
+The paddle timing model and hardware behavior remain approximate. Real paddle hardware, keypad support, and unsupported mapper types are not validated.
 
 ## Native code generation and export
 
-- **Implemented front end:** static reachable-code disassembly, direct branch/call discovery, basic-block grouping, dynamic-exit diagnostics and JSON analysis reports.
-- **Implemented first pass:** C++ generation for statically discovered blocks, a PC-based native block dispatcher, and compile-time-specialized native instruction functions.
-- **Still required:** a stable cycle-aware intermediate representation, on-demand native compilation for unresolved dynamic paths, source maps, full game launcher export and native-vs-reference differential tests.
-- Standalone native game projects with runtime sources, reports, tests, source maps and user-owned GitHub Actions.
-- A copied lightweight launcher source tree under `templates/launcher/`, with an SDL3 window, native game adapter API, keyboard and gamepad joystick/paddle input, reset/fullscreen shortcuts, and audio output.
-- The first native block source generator emits five source/header files, including an embedded cartridge-data array and a game-entry adapter that uses only native block dispatch. CI now compiles the actual generated files from an original synthetic cartridge and executes the generated game adapter. The folder exporter is implemented and is available in the GUI and CLI. It copies generated sources, the standalone launcher and the runtime/build/report files into a user-owned folder. ZIP packaging remains in progress. The exported launcher has an Options window for display scaling/filtering/scanlines/fullscreen, audio mute/volume, keyboard and controller remapping, four paddle axes, reset/pause/step. Save states and rewind are honestly marked unavailable.
+- Static reachable-code analysis, disassembly, branch/call discovery, basic-block grouping, dynamic-exit diagnostics, and JSON analysis reports.
+- Native C++ generation for statically discovered blocks, a PC-based native dispatcher, compile-time-specialized instruction calls, embedded cartridge data, and a generated game-entry adapter.
+- An exported-project generator shared by GUI and CLI. It writes a standalone source folder containing generated game code, required runtime sources/headers, SDL3 launcher, CMake build files, startup test, compatibility/analysis reports, source map, symbols CSV, notices, manifest, and GitHub Actions build workflow.
+- The export can be built into a native host executable with CMake. The per-game README contains build and launch commands; the repository also maintains a [complete exported-game build guide](BUILDING_EXPORTED_GAMES.md).
+- The standalone launcher has display scaling/filtering, scanlines, fullscreen, audio mute/volume, keyboard/controller remapping, four paddle-axis mappings, reset, pause, and frame-step controls.
+
+The exporter currently produces a folder, not a ZIP or a prebuilt executable. The native runtime stops on an unknown program counter; on-demand native compilation is not yet implemented.
 
 ## Validation and testing
 
-- Cartridge/SHA-256 regression tests, selected 6507 CPU tests, a synthetic full-frame test, joystick input tests, and analog paddle charge-time tests.
-- External CPU functional tests and Stella differential traces still required.
-- Four target games are Oink!, Barnstorming, Pitfall!, and Yars' Revenge. None is marked playable until real ROM testing confirms stable gameplay and correct input/audio/video behavior.
+The test suite includes cartridge/SHA-256 checks, CPU instruction tests, machine/TIA/RIOT tests, joystick and paddle tests, native generator tests, generated adapter tests, and exported-project build/startup verification using an original synthetic cartridge.
+
+CI builds and tests the workbench on Linux, macOS, and Windows. Synthetic native-project tests verify source generation, compilation, adapter startup, frame execution, video output, and input API use. They do not certify compatibility with commercial games.
+
+## Current limitations and roadmap
+
+- Static analysis cannot guarantee that every computed or overlapping control-flow path is discovered.
+- Undocumented NMOS opcodes and bank-switched cartridges are unsupported.
+- NTSC is the current timing profile; PAL auto-detection and PAL timing are not implemented.
+- TIA colors, object priority/copies, HMOVE, blanking, collision timing, audio modes, and RIOT details need further reference validation.
+- Paddle charge timing is approximate and has not been validated against all real paddle titles.
+- Real-game sustained play tests are required for every compatibility claim.
+- Save states, rewind, advanced debugger/profiler tools, automatic dynamic block compilation, and ZIP export remain future work.
