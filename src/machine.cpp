@@ -517,6 +517,7 @@ struct AtariMachine::Impl {
   std::uint64_t elapsed_cycles{};
   bool is_loaded{false};
   std::string error;
+  InputDiagnostics input_diagnostics{};
 
   void sync_to(std::uint64_t target) {
     if (target <= elapsed_cycles) return;
@@ -534,7 +535,21 @@ struct AtariMachine::Impl {
       return static_cast<std::uint8_t>(cartridge.read(address));
     }
     if ((address & 0x0080U) != 0) {
-      if ((address & 0x0200U) != 0) return riot.read(address);
+      if ((address & 0x0200U) != 0) {
+        const auto reg=static_cast<unsigned>(address & 0x001fU);
+        if (reg==0x00U) {
+          ++input_diagnostics.swcha_reads;
+          input_diagnostics.last_swcha=riot.read(address);
+        } else if (reg==0x02U) {
+          ++input_diagnostics.swchb_reads;
+          input_diagnostics.last_swchb=riot.read(address);
+          if ((riot.swchb_input&0x01U)==0U)
+            ++input_diagnostics.reset_asserted_reads;
+          if ((riot.swchb_input&0x02U)==0U)
+            ++input_diagnostics.select_asserted_reads;
+        }
+        return riot.read(address);
+      }
       return ram[address & 0x007fU];
     }
     return tia.read(address);
@@ -629,6 +644,9 @@ std::vector<float> AtariMachine::take_audio_samples() {
 std::uint64_t AtariMachine::frame_count() const noexcept { return impl_->tia.frames; }
 std::uint64_t AtariMachine::cpu_cycles() const noexcept { return impl_->cpu.cycles; }
 std::string_view AtariMachine::last_error() const noexcept { return impl_->error; }
+InputDiagnostics AtariMachine::input_diagnostics() const noexcept {
+  return impl_->input_diagnostics;
+}
 
 void AtariMachine::set_joystick(unsigned player, JoystickState state) {
   if (player >= 2) return;
