@@ -231,7 +231,7 @@ The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launche
 - Escape opens Options. Configure game speed (0.25x–4x), joystick analog deadzone, paddle-axis inversion, pause-on-focus-loss, and performance diagnostics.
 - The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.
 - Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.
-- The HUD keeps RESET, MODE, both player difficulty switches, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.
+- The HUD keeps RESET, MODE, both player difficulty switches, COLOR/B&W, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.
 - Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, save slots, rewind buffer, and playtime. Save states are checksummed and tied to the exported game's ROM identity.
 
 ## Compatibility note

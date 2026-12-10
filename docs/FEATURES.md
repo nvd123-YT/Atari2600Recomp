@@ -43,7 +43,7 @@ Every newly exported game includes the standalone launcher features below:
 - **Capture and replay:** BMP screenshots and input recording/replay. Recordings preserve joystick, paddle, fire, RESET, SELECT, COLOR, and both difficulty switches per frame.
 - **Graphics:** live brightness, contrast, saturation, original/grayscale/amber/green/cool palettes, adjustable scanline strength, integer scaling, filtering, and optional phosphor persistence. These effects are launcher-side and do not alter emulated hardware or the original framebuffer.
 - **Save states and rewind:** three persistent per-game save slots with ROM-identity and integrity checks; hold F9 to rewind one emulated frame at a time. The in-memory rewind buffer is configurable from 1–8 seconds and bounded to 64 MiB.
-- **Gameplay helpers:** always-visible P1/P2 difficulty A/B switch controls, optional turbo fire, quick save/load, frame stepping, and the existing pause/reset/mode controls.
+- **Gameplay helpers:** always-visible P1/P2 difficulty A/B switches and COLOR/B&W switch, optional turbo fire, quick save/load, frame stepping, and the existing pause/reset/mode controls.
 
 All of these are launcher/runtime capabilities shared by newly exported projects. Save states restore the machine snapshot (CPU, RIOT/TIA state, RAM, timing, controller/switch state, and framebuffer); they do not depend on replaying a recorded input file.
 
