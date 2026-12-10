@@ -30,4 +30,4 @@ For each title, testing must cover:
 6. Verify audio output, reset behavior, and long-session stability in the exported native executable.
 7. Mark the title playable only after real gameplay has been tested with repeatable results.
 
-The four named titles are being targeted as standard 4 KiB cartridges. Actual dumps must be checked before compatibility is asserted; variants, hacks, or alternate releases may differ.
+The four named titles in the table remain 4 KiB test targets. The loader additionally recognizes raw F8 (8 KiB, two 4 KiB banks) and F6 (16 KiB, four 4 KiB banks) cartridges. Mapper support is size-based for these standard formats; other bank-switch families such as 3F, E0, and FA are not supported. Actual dumps must be checked before compatibility is asserted; variants, hacks, or alternate releases may differ.

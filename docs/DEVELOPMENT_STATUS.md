@@ -5,13 +5,13 @@ This file describes the current repository implementation. It separates features
 ## Implemented on main
 
 - Cross-platform CMake build for the shared core, GUI, headless CLI, and test targets.
-- Raw 2 KiB and 4 KiB linear cartridge loading, reset-vector extraction, metadata inspection, and SHA-256 identification.
+- Raw 2 KiB/4 KiB linear plus 8 KiB F8 and 16 KiB F6 cartridge loading, reset-vector extraction from the reset bank, metadata inspection, SHA-256 identification, and hotspot-driven bank switching.
 - CLI commands for help, info, validate, hash, static analyze/JSON report, disassemble, native recompile, standalone project export, and the reference run harness.
 - GUI cartridge picker, reference preview, Play/Pause, Reset, Step Frame, CPU state, remappable keyboard/gamepad controls, paddle mapping, and locally saved control preferences.
 - Joystick and paddle input paths in the reference machine, including RIOT SWCHA, TIA INPT0-INPT5, and synthetic tests for joystick and paddle reads.
 - Documented 6507/NMOS 6502 instruction metadata and a reference interpreter with instruction-relative bus events and cycle counter.
 - Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, dynamic-exit diagnostics, and JSON reports.
-- First native C++ generator: PC-addressed block dispatcher, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the matching user-supplied ROM.
+- Native C++ generator: bank-and-PC-addressed block dispatcher, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the matching user-supplied ROM.
 - Native-only generated frame execution. The generated game dispatches native blocks and fails closed on a missing block; it does not use the reference interpreter as its opcode execution loop.
 - Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources (no raw ROM bytes), required runtime sources/headers, standalone launcher with a mandatory matching-ROM picker, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
 - Export destination protection: an existing project folder is not overwritten.
@@ -30,7 +30,7 @@ The main repository has a separate GUI/CLI release workflow. It calculates seman
 
 ## Known limitations
 
-- The loader supports raw 2 KiB and 4 KiB linear images only. Bank-switching mapper support is not implemented.
+- The loader supports raw 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 images. Other mapper families (3F, E0, FA, etc.) are unsupported.
 - The native generator covers statically discovered documented opcodes. Reachable unsupported opcodes or incomplete static analysis cause generation to be rejected.
 - Unknown or dynamically reached program counters without generated blocks cause an explicit runtime error. There is no interpreter fallback or on-demand native compilation.
 - Static analysis may miss computed, overlapping, return, or data-dependent control-flow paths.

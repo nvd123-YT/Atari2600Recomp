@@ -15,8 +15,9 @@ namespace {
 }
 
 [[nodiscard]] std::uint8_t read_byte(const Cartridge& cartridge,
+                                     std::uint8_t bank,
                                      std::uint16_t address) noexcept {
-  return static_cast<std::uint8_t>(cartridge.read(address));
+  return cartridge.read_bank(bank,address);
 }
 
 [[nodiscard]] std::string hex4(std::uint16_t value) {
@@ -74,187 +75,263 @@ namespace {
 RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
                                  std::size_t instruction_limit) {
   RomAnalysis analysis;
-  analysis.entry_point = cartridge.reset_vector;
+  analysis.entry_point=cartridge.reset_vector;
+  analysis.entry_bank=cartridge.initial_bank();
 
-  if (cartridge.size() != 2048 && cartridge.size() != 4096) {
-    analysis.diagnostics.push_back({0,true,"Only raw 2 KiB and 4 KiB linear cartridges can currently be analyzed."});
+  if(cartridge.size()!=2048&&cartridge.size()!=4096&&
+     cartridge.size()!=8192&&cartridge.size()!=16384) {
+    analysis.diagnostics.push_back({0,true,
+        "Only raw 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 cartridges can currently be analyzed."});
     return analysis;
   }
-  if (!is_cartridge_address(analysis.entry_point)) {
+  if(!is_cartridge_address(analysis.entry_point)) {
     analysis.diagnostics.push_back({analysis.entry_point,true,
         "Reset vector does not point into the cartridge address window."});
     return analysis;
   }
 
-  std::map<std::uint16_t,DecodedInstruction> decoded;
-  std::map<std::uint16_t,std::uint16_t> occupied_bytes;
-  std::set<std::uint16_t> queued;
+  using Location=std::pair<std::uint8_t,std::uint16_t>;
+  std::map<Location,DecodedInstruction> decoded;
+  std::map<Location,std::uint16_t> occupied_bytes;
+  std::set<Location> queued;
   std::set<std::uint8_t> distinct_opcodes;
-  std::vector<std::uint16_t> worklist;
-  const auto enqueue = [&](std::uint16_t address) {
-    if (is_cartridge_address(address) && !queued.contains(address) &&
-        !decoded.contains(address)) {
-      queued.insert(address);
-      worklist.push_back(address);
+  std::vector<Location> worklist;
+  const auto enqueue=[&](std::uint8_t bank,std::uint16_t address) {
+    if(!is_cartridge_address(address)) return;
+    if(const int hotspot_bank=cartridge.bank_for_hotspot(address);hotspot_bank>=0)
+      bank=static_cast<std::uint8_t>(hotspot_bank);
+    if(bank>=cartridge.bank_count()) return;
+    const Location location{bank,address};
+    if(!queued.contains(location)&&!decoded.contains(location)) {
+      queued.insert(location);
+      worklist.push_back(location);
     }
   };
-  enqueue(analysis.entry_point);
+  enqueue(analysis.entry_bank,analysis.entry_point);
 
-  while (!worklist.empty() && decoded.size() < instruction_limit) {
-    auto pc = worklist.back();
+  const auto banked=cartridge.mapper==CartridgeMapper::F8||
+                    cartridge.mapper==CartridgeMapper::F6;
+  while(!worklist.empty()&&decoded.size()<instruction_limit) {
+    const auto [bank,start_pc]=worklist.back();
     worklist.pop_back();
+    auto pc=start_pc;
 
-    while (is_cartridge_address(pc) && decoded.size() < instruction_limit) {
-      if (decoded.contains(pc)) break;
-      if (const auto occupied = occupied_bytes.find(pc);
-          occupied != occupied_bytes.end() && occupied->second != pc) {
+    while(is_cartridge_address(pc)&&decoded.size()<instruction_limit) {
+      const Location location{bank,pc};
+      if(decoded.contains(location)) break;
+      if(const auto occupied=occupied_bytes.find(location);
+         occupied!=occupied_bytes.end()&&occupied->second!=pc) {
         analysis.diagnostics.push_back({pc,false,
-            "Control flow enters operand bytes of an instruction at $" +
-            hex4(occupied->second) + "; overlapping code requires dynamic handling."});
+            "Control flow enters operand bytes of an instruction at $"+
+            hex4(occupied->second)+" in bank "+std::to_string(bank)+"."});
         break;
       }
 
-      const auto opcode = read_byte(cartridge,pc);
-      const auto info = Cpu6507::describe_opcode(opcode);
-      if (!info.supported) {
+      const auto opcode=read_byte(cartridge,bank,pc);
+      const auto info=Cpu6507::describe_opcode(opcode);
+      if(!info.supported) {
         ++analysis.unsupported_opcode_count;
         analysis.diagnostics.push_back({pc,true,
-            "Unsupported/undocumented opcode $" + hex2(opcode) +
-            " reached from static control flow."});
+            "Unsupported/undocumented opcode $"+hex2(opcode)+
+            " reached from static control flow in bank "+std::to_string(bank)+"."});
         break;
       }
 
       DecodedInstruction instruction;
-      instruction.address = pc;
-      instruction.opcode = opcode;
-      instruction.info = info;
-      instruction.operand_low = info.length > 1
-          ? read_byte(cartridge,static_cast<std::uint16_t>(pc+1U)) : 0;
-      instruction.operand_high = info.length > 2
-          ? read_byte(cartridge,static_cast<std::uint16_t>(pc+2U)) : 0;
-      instruction.next_address = static_cast<std::uint16_t>(pc+info.length);
-
-      if (info.conditional_branch) {
-        const auto displacement = static_cast<std::int8_t>(instruction.operand_low);
-        instruction.branch_target = static_cast<std::uint16_t>(
-            instruction.next_address + displacement);
-        instruction.has_branch_target = true;
+      instruction.bank=bank;
+      instruction.address=pc;
+      instruction.opcode=opcode;
+      instruction.info=info;
+      instruction.operand_low=info.length>1
+          ?read_byte(cartridge,bank,static_cast<std::uint16_t>(pc+1U)):0;
+      instruction.operand_high=info.length>2
+          ?read_byte(cartridge,bank,static_cast<std::uint16_t>(pc+2U)):0;
+      instruction.next_address=static_cast<std::uint16_t>(pc+info.length);
+      if(info.conditional_branch) {
+        const auto displacement=static_cast<std::int8_t>(instruction.operand_low);
+        instruction.branch_target=static_cast<std::uint16_t>(
+            instruction.next_address+displacement);
+        instruction.has_branch_target=true;
       }
 
-      for (std::uint8_t byte_index=1; byte_index<info.length; ++byte_index) {
-        const auto byte_address = static_cast<std::uint16_t>(pc+byte_index);
-        const auto [it,inserted] = occupied_bytes.emplace(byte_address,pc);
-        if (!inserted && it->second != pc) {
-          analysis.diagnostics.push_back({pc,false,
-              "Instruction bytes overlap a previously discovered instruction at $" +
-              hex4(it->second) + "."});
+      if(banked) {
+        const auto mode=info.addressing_mode;
+        if(mode=="absolute") {
+          const auto effective=static_cast<std::uint16_t>(
+              instruction.operand_low|
+              (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+          const int target_bank=cartridge.bank_for_hotspot(effective);
+          if(target_bank>=0) {
+            instruction.has_bank_switch=true;
+            instruction.bank_switch_to=static_cast<std::uint8_t>(target_bank);
+          }
+        } else if(mode=="absolute-x"||mode=="absolute-y") {
+          const auto base=static_cast<std::uint16_t>(
+              instruction.operand_low|
+              (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+          // X/Y are dynamic at static-analysis time. If the effective address
+          // can fall on an F8/F6 hotspot, compile the continuation for all
+          // banks and let the runtime select the actual one.
+          if(base>=0x1f00U&&base<=0x1fffU) {
+            instruction.has_bank_switch=true;
+            instruction.dynamic_bank_switch=true;
+          }
         }
       }
 
-      decoded.emplace(pc,instruction);
+      for(std::uint8_t byte_index=1;byte_index<info.length;++byte_index) {
+        const auto byte_address=static_cast<std::uint16_t>(pc+byte_index);
+        const Location byte_location{bank,byte_address};
+        const auto [it,inserted]=occupied_bytes.emplace(byte_location,pc);
+        if(!inserted&&it->second!=pc) {
+          analysis.diagnostics.push_back({pc,false,
+              "Instruction bytes overlap a previously discovered instruction at $"+
+              hex4(it->second)+" in bank "+std::to_string(bank)+"."});
+        }
+      }
+
+      decoded.emplace(location,instruction);
       distinct_opcodes.insert(opcode);
       analysis.mnemonic_counts[std::string(info.mnemonic)]++;
 
-      if (info.conditional_branch) {
-        enqueue(instruction.branch_target);
-        enqueue(instruction.next_address);
+      if(info.conditional_branch) {
+        enqueue(bank,instruction.branch_target);
+        enqueue(bank,instruction.next_address);
         break;
       }
-      if (info.direct_jump) {
-        const auto target = static_cast<std::uint16_t>(
-            instruction.operand_low |
-            (static_cast<std::uint16_t>(instruction.operand_high) << 8U));
-        enqueue(target);
+      if(info.direct_jump) {
+        const auto target=static_cast<std::uint16_t>(
+            instruction.operand_low|
+            (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+        enqueue(bank,target);
         break;
       }
-      if (info.subroutine_call) {
-        const auto target = static_cast<std::uint16_t>(
-            instruction.operand_low |
-            (static_cast<std::uint16_t>(instruction.operand_high) << 8U));
-        enqueue(target);
-        enqueue(instruction.next_address);
+      if(info.subroutine_call) {
+        const auto target=static_cast<std::uint16_t>(
+            instruction.operand_low|
+            (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+        enqueue(bank,target);
+        enqueue(bank,instruction.next_address);
         break;
       }
-      if (info.indirect_exit) {
+      if(info.indirect_exit) {
         ++analysis.dynamic_exit_count;
         analysis.diagnostics.push_back({pc,false,
-            "Dynamic control-flow exit (" + std::string(info.mnemonic) +
+            "Dynamic control-flow exit ("+std::string(info.mnemonic)+
             "); the native dispatcher must resolve or fall back at runtime."});
         break;
       }
-      pc = instruction.next_address;
+      if(instruction.has_bank_switch) {
+        if(instruction.dynamic_bank_switch) {
+          for(std::uint8_t target_bank=0;target_bank<cartridge.bank_count();++target_bank)
+            enqueue(target_bank,instruction.next_address);
+        } else {
+          enqueue(instruction.bank_switch_to,instruction.next_address);
+        }
+        break;
+      }
+      pc=instruction.next_address;
     }
   }
 
-  if (decoded.size() >= instruction_limit && !worklist.empty()) {
-    analysis.reached_instruction_limit = true;
+  if(decoded.size()>=instruction_limit&&!worklist.empty()) {
+    analysis.reached_instruction_limit=true;
     analysis.diagnostics.push_back({0,true,
         "Static analysis reached the instruction limit; results may be incomplete."});
   }
 
-  std::set<std::uint16_t> leaders{analysis.entry_point};
-  for (const auto& [address,instruction] : decoded) {
+  std::set<Location> leaders{{analysis.entry_bank,analysis.entry_point}};
+  for(const auto& [location,instruction]:decoded) {
+    const auto [bank,address]=location;
     (void)address;
-    if (instruction.info.conditional_branch) {
-      leaders.insert(instruction.branch_target);
-      leaders.insert(instruction.next_address);
-    } else if (instruction.info.direct_jump) {
-      leaders.insert(static_cast<std::uint16_t>(
-          instruction.operand_low |
-          (static_cast<std::uint16_t>(instruction.operand_high) << 8U)));
-    } else if (instruction.info.subroutine_call) {
-      leaders.insert(static_cast<std::uint16_t>(
-          instruction.operand_low |
-          (static_cast<std::uint16_t>(instruction.operand_high) << 8U)));
-      leaders.insert(instruction.next_address);
+    if(instruction.info.conditional_branch) {
+      auto branch_bank=bank;
+      if(const int hotspot=cartridge.bank_for_hotspot(instruction.branch_target);hotspot>=0)
+        branch_bank=static_cast<std::uint8_t>(hotspot);
+      leaders.insert({branch_bank,instruction.branch_target});
+      auto next_bank=bank;
+      if(const int hotspot=cartridge.bank_for_hotspot(instruction.next_address);hotspot>=0)
+        next_bank=static_cast<std::uint8_t>(hotspot);
+      leaders.insert({next_bank,instruction.next_address});
+    } else if(instruction.info.direct_jump||instruction.info.subroutine_call) {
+      const auto target=static_cast<std::uint16_t>(
+          instruction.operand_low|
+          (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+      auto target_bank=bank;
+      if(const int hotspot=cartridge.bank_for_hotspot(target);hotspot>=0)
+        target_bank=static_cast<std::uint8_t>(hotspot);
+      leaders.insert({target_bank,target});
+      if(instruction.info.subroutine_call) {
+        auto next_bank=bank;
+        if(const int hotspot=cartridge.bank_for_hotspot(instruction.next_address);hotspot>=0)
+          next_bank=static_cast<std::uint8_t>(hotspot);
+        leaders.insert({next_bank,instruction.next_address});
+      }
+    }
+    if(instruction.has_bank_switch) {
+      if(instruction.dynamic_bank_switch) {
+        for(std::uint8_t target_bank=0;target_bank<cartridge.bank_count();++target_bank)
+          leaders.insert({target_bank,instruction.next_address});
+      } else {
+        leaders.insert({instruction.bank_switch_to,instruction.next_address});
+      }
     }
   }
 
-  std::set<std::uint16_t> claimed;
-  for (const auto leader : leaders) {
-    if (!decoded.contains(leader) || claimed.contains(leader)) continue;
+  std::set<Location> claimed;
+  for(const auto& leader:leaders) {
+    if(!decoded.contains(leader)||claimed.contains(leader)) continue;
     StaticCodeBlock block;
-    block.address = leader;
-    auto pc = leader;
-    while (decoded.contains(pc) && !claimed.contains(pc)) {
-      const auto& instruction = decoded.at(pc);
+    block.bank=leader.first;
+    block.address=leader.second;
+    auto pc=leader.second;
+    while(decoded.contains({block.bank,pc})&&!claimed.contains({block.bank,pc})) {
+      const auto& instruction=decoded.at({block.bank,pc});
       block.instructions.push_back(pc);
-      claimed.insert(pc);
-      if (instruction.info.conditional_branch || instruction.info.direct_jump ||
-          instruction.info.subroutine_call || instruction.info.indirect_exit) {
-        block.ends_in_control_flow = true;
-        block.has_dynamic_exit = instruction.info.indirect_exit;
+      claimed.insert({block.bank,pc});
+      if(instruction.info.conditional_branch||instruction.info.direct_jump||
+         instruction.info.subroutine_call||instruction.info.indirect_exit||
+         instruction.has_bank_switch) {
+        block.ends_in_control_flow=true;
+        block.has_dynamic_exit=instruction.info.indirect_exit||
+                               instruction.dynamic_bank_switch;
         break;
       }
-      pc = instruction.next_address;
-      if (leaders.contains(pc)) break;
+      pc=instruction.next_address;
+      if(leaders.contains({block.bank,pc})) break;
     }
-    if (!block.instructions.empty()) analysis.blocks.push_back(std::move(block));
+    if(!block.instructions.empty()) analysis.blocks.push_back(std::move(block));
   }
 
-  for (const auto& [address,instruction] : decoded) {
+  for(const auto& [location,instruction]:decoded) {
     (void)instruction;
-    if (claimed.contains(address)) continue;
+    if(claimed.contains(location)) continue;
     StaticCodeBlock block;
-    block.address = address;
-    block.instructions.push_back(address);
-    claimed.insert(address);
+    block.bank=location.first;
+    block.address=location.second;
+    block.instructions.push_back(location.second);
+    claimed.insert(location);
     analysis.blocks.push_back(std::move(block));
   }
 
-  analysis.instruction_count = decoded.size();
-  analysis.basic_block_count = analysis.blocks.size();
-  analysis.distinct_opcodes = distinct_opcodes.size();
+  analysis.instruction_count=decoded.size();
+  analysis.basic_block_count=analysis.blocks.size();
+  analysis.distinct_opcodes=distinct_opcodes.size();
   analysis.instructions.reserve(decoded.size());
-  for (const auto& [address,instruction] : decoded) {
-    (void)address;
+  for(const auto& [location,instruction]:decoded) {
+    (void)location;
     analysis.instructions.push_back(instruction);
   }
   std::sort(analysis.blocks.begin(),analysis.blocks.end(),
-      [](const auto& left,const auto& right) { return left.address < right.address; });
+      [](const auto& left,const auto& right) {
+        return left.bank==right.bank?left.address<right.address:left.bank<right.bank;
+      });
+  std::sort(analysis.instructions.begin(),analysis.instructions.end(),
+      [](const auto& left,const auto& right) {
+        return left.bank==right.bank?left.address<right.address:left.bank<right.bank;
+      });
   return analysis;
 }
-
 
 NativeCompileResult NativeRecompiler::generate_cpp(
     const Cartridge& cartridge,const RomAnalysis& analysis,std::string_view name_space) {
@@ -274,8 +351,13 @@ NativeCompileResult NativeRecompiler::generate_cpp(
     result.error="The generated C++ namespace must be a valid identifier.";
     return result;
   }
-  if (cartridge.size()!=2048 && cartridge.size()!=4096) {
-    result.error="Native recompilation currently supports only raw 2 KiB and 4 KiB linear cartridges.";
+  if (cartridge.size()!=2048 && cartridge.size()!=4096 &&
+      cartridge.size()!=8192 && cartridge.size()!=16384) {
+    result.error="Native recompilation supports 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 cartridges.";
+    return result;
+  }
+  if(analysis.entry_bank!=cartridge.initial_bank()) {
+    result.error="Analysis initial bank does not match the cartridge reset bank.";
     return result;
   }
   if (analysis.entry_point!=cartridge.reset_vector) {
@@ -295,52 +377,63 @@ NativeCompileResult NativeRecompiler::generate_cpp(
     return result;
   }
 
-  std::map<std::uint16_t,const DecodedInstruction*> instruction_by_address;
-  for (const auto& instruction : analysis.instructions) {
-    if (!instruction.info.supported) {
-      result.error="The analysis contains an unsupported instruction at $"+hex4(instruction.address)+".";
+  using Location=std::pair<std::uint8_t,std::uint16_t>;
+  std::map<Location,const DecodedInstruction*> instruction_by_address;
+  for(const auto& instruction:analysis.instructions) {
+    if(!instruction.info.supported) {
+      result.error="The analysis contains an unsupported instruction at $"+
+          hex4(instruction.address)+" in bank "+std::to_string(instruction.bank)+".";
       return result;
     }
-    instruction_by_address.emplace(instruction.address,&instruction);
+    instruction_by_address.emplace(Location{instruction.bank,instruction.address},&instruction);
   }
 
   std::ostringstream output;
   output << "// Generated by Atari 2600 Recomp. This file contains native C++ blocks.\n"
-         << "// Original ROM bytes are not interpreted by this dispatcher.\n"
+         << "// Cartridge bank selection is handled by the machine bus and hotspot map.\n"
          << "#include <cstddef>\n"
          << "#include \"atari2600/machine.hpp\"\n"
          << "#include \"atari2600/native6507.hpp\"\n\n"
          << "namespace " << name_space << " {\n"
          << "std::size_t execute_native_block(atari2600::AtariMachine& machine) {\n"
+         << "  machine.activate_cartridge_hotspot(machine.native_cpu_state().pc);\n"
          << "  auto& cpu=machine.native_cpu_state();\n"
          << "  auto& bus=machine.native_cpu_bus();\n"
-         << "  switch (cpu.pc) {\n";
+         << "  switch (machine.cartridge_bank()) {\n";
 
   std::size_t block_count=0;
   std::size_t instruction_count=0;
-  for (const auto& block : analysis.blocks) {
-    if (block.instructions.empty()) continue;
-    output << "    case 0x" << hex4(block.address) << ": {\n";
-    std::size_t emitted=0;
-    for (const auto address : block.instructions) {
-      const auto found=instruction_by_address.find(address);
-      if (found==instruction_by_address.end()) {
-        result.error="Basic block references an instruction missing from the decoded instruction map.";
-        return result;
+  std::set<std::uint8_t> banks;
+  for(const auto& block:analysis.blocks) banks.insert(block.bank);
+  for(const auto bank:banks) {
+    output << "    case " << static_cast<unsigned>(bank) << ": {\n"
+           << "      switch (cpu.pc) {\n";
+    for(const auto& block:analysis.blocks) {
+      if(block.bank!=bank||block.instructions.empty()) continue;
+      output << "        case 0x" << hex4(block.address) << ": {\n";
+      std::size_t emitted=0;
+      for(const auto address:block.instructions) {
+        const auto found=instruction_by_address.find(Location{block.bank,address});
+        if(found==instruction_by_address.end()) {
+          result.error="Basic block references an instruction missing from the decoded bank/address map.";
+          return result;
+        }
+        const auto& instruction=*found->second;
+        output << "          atari2600::native::execute<0x" << hex2(instruction.opcode)
+               << ">(cpu,bus,0x" << hex4(instruction.address)
+               << ",0x" << hex2(instruction.operand_low)
+               << ",0x" << hex2(instruction.operand_high) << ");\n";
+        ++emitted;
       }
-      const auto& instruction=*found->second;
-      output << "      atari2600::native::execute<0x" << hex2(instruction.opcode)
-             << ">(cpu,bus,0x" << hex4(instruction.address)
-             << ",0x" << hex2(instruction.operand_low)
-             << ",0x" << hex2(instruction.operand_high) << ");\n";
-      ++emitted;
+      output << "          return " << emitted << ";\n"
+             << "        }\n";
+      ++block_count;
+      instruction_count+=emitted;
     }
-    output << "      return " << emitted << ";\n"
+    output << "        default: return 0;\n"
+           << "      }\n"
            << "    }\n";
-    ++block_count;
-    instruction_count+=emitted;
   }
-
   output << "    default: return 0;\n"
          << "  }\n"
          << "}\n"
@@ -467,6 +560,7 @@ std::string RomAnalysis::to_json(const Cartridge& cartridge) const {
       << "  \"rom_size_bytes\": " << cartridge.size() << ",\n"
       << "  \"sha256\": \"" << cartridge.sha256 << "\",\n"
       << "  \"reset_vector\": \"$" << hex4(entry_point) << "\",\n"
+      << "  \"entry_bank\": " << static_cast<unsigned>(entry_bank) << ",\n"
       << "  \"instruction_count\": " << instruction_count << ",\n"
       << "  \"basic_block_count\": " << basic_block_count << ",\n"
       << "  \"distinct_opcodes\": " << distinct_opcodes << ",\n"
@@ -501,7 +595,23 @@ std::string RomAnalyzer::disassemble(const Cartridge& cartridge,
       << "ROM SHA-256: " << cartridge.sha256 << "\n"
       << "Entry point: $" << hex4(analysis.entry_point) << "\n\n";
   for (const auto& instruction : analysis.instructions) {
-    out << '$' << hex4(instruction.address) << "  "
+    if(cartridge.bank_count()>1) out << "[B" << static_cast<unsigned>(instruction.bank) << "] ";
+    out << '
+        << hex2(instruction.opcode) << " ";
+    if (instruction.info.length > 1) out << hex2(instruction.operand_low) << ' ';
+    else out << "      ";
+    if (instruction.info.length > 2) out << hex2(instruction.operand_high);
+    else out << "  ";
+    out << "  " << instruction.info.mnemonic;
+    const auto operand=format_operand(instruction);
+    if (!operand.empty()) out << ' ' << operand;
+    out << '\n';
+  }
+  return out.str();
+}
+
+} // namespace atari2600
+ << hex4(instruction.address) << "  "
         << hex2(instruction.opcode) << " ";
     if (instruction.info.length > 1) out << hex2(instruction.operand_low) << ' ';
     else out << "      ";

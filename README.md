@@ -6,13 +6,13 @@ A cross-platform Atari 2600 recompilation and development suite with separate GU
 
 ## What the tool does
 
-- Load raw 2 KiB and 4 KiB linear Atari 2600 cartridge images (.a26, .bin, or .rom).
+- Load raw 2 KiB and 4 KiB linear images plus 8 KiB F8 (2-bank) and 16 KiB F6 (4-bank) Atari 2600 ROMs (.a26, .bin, or .rom).
 - Inspect metadata, identify the image with SHA-256, analyze reachable code, disassemble instructions, and produce JSON analysis.
 - Generate a native C++ block dispatcher and game adapter with cartridge size, reset-vector, and SHA-256 metadata; raw cartridge bytes are not embedded.
 - Export a complete standalone game source folder from either the GUI or CLI.
 - Build the exported project into a native executable for the operating system on which it is compiled.
 
-The current cartridge loader does not support bank-switched mappers. The native generator rejects statically reachable unsupported opcodes or incomplete analysis rather than silently falling back to interpreter execution.
+The cartridge loader and machine support the common F8 and F6 bank-switching formats. Other mapper families (including 3F, E0, and FA) are not inferred from file size and remain unsupported. The native generator rejects statically reachable unsupported opcodes or incomplete analysis rather than silently falling back to interpreter execution.
 
 ## Try the CLI
 

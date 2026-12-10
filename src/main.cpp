@@ -718,7 +718,7 @@ int main() {
       ImGui::Text("Frame  %llu",
           static_cast<unsigned long long>(state.machine.frame_count()));
     } else {
-      ImGui::TextWrapped("No cartridge loaded. Open a legally obtained 2 KiB or 4 KiB ROM to inspect it and generate a standalone native project.");
+      ImGui::TextWrapped("No cartridge loaded. Open a legally obtained 2 KiB/4 KiB linear, 8 KiB F8, or 16 KiB F6 ROM to inspect it and generate a standalone native project.");
       ImGui::Spacing();
       ImGui::TextDisabled("INITIAL TEST TARGETS");
       ImGui::BulletText("Oink!");

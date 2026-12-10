@@ -18,17 +18,17 @@ The headless CLI supports help, info, validate, hash, analyze with optional JSON
 
 ## Cartridge and input support
 
-- Raw 2 KiB and 4 KiB linear cartridge images (.a26, .bin, .rom).
+- Raw 2 KiB and 4 KiB linear cartridges, plus 8 KiB F8 and 16 KiB F6 bank-switched cartridges (.a26, .bin, .rom).
 - Two digital joystick ports using RIOT SWCHA and TIA INPT4/INPT5 fire inputs.
 - Four paddle channels using TIA INPT0-INPT3 charge-time inputs.
 - Keyboard and gamepad joystick controls, remappable keyboard keys and gamepad buttons, configurable gamepad paddle axes, and keyboard-adjustable paddle positions.
 
-The paddle timing model and hardware behavior remain approximate. Real paddle hardware, keypad support, and unsupported mapper types are not validated.
+F8 uses hotspots $1FF8/$1FF9; F6 uses $1FF6-$1FF9. The reset bank is the last 4 KiB bank. Other bank-switching schemes (including 3F, E0, FA, and larger cartridges) are not inferred from file size and remain unsupported. The paddle timing model and hardware behavior remain approximate.
 
 ## Native code generation and export
 
 - Static reachable-code analysis, disassembly, branch/call discovery, basic-block grouping, dynamic-exit diagnostics, and JSON analysis reports.
-- Native C++ generation for statically discovered blocks, a PC-based native dispatcher, compile-time-specialized instruction calls, cartridge identity metadata, and a generated game-entry adapter. Raw ROM bytes are not emitted.
+- Native C++ generation for statically discovered blocks, a bank-and-PC-aware native dispatcher, compile-time-specialized instruction calls, cartridge identity metadata, and a generated game-entry adapter. F8/F6 hotspot instructions terminate their blocks so execution can resume in the selected bank. Raw ROM bytes are not emitted.
 - An exported-project generator shared by GUI and CLI. It writes a standalone source folder containing generated game code, required runtime sources/headers, SDL3 launcher, CMake build files, startup test, compatibility/analysis reports, source map, symbols CSV, notices, manifest, and GitHub Actions build workflow.
 - The export can be built into a native host executable with CMake. The per-game README contains build and launch commands; the repository also maintains a [complete exported-game build guide](BUILDING_EXPORTED_GAMES.md).
 - The standalone launcher has display scaling/filtering, scanlines, fullscreen, audio mute/volume, keyboard/controller remapping, four paddle-axis mappings, reset, pause, and frame-step controls.
@@ -60,7 +60,7 @@ CI builds and tests the workbench on Linux, macOS, and Windows. Synthetic native
 ## Current limitations and roadmap
 
 - Static analysis cannot guarantee that every computed or overlapping control-flow path is discovered.
-- Undocumented NMOS opcodes and bank-switched cartridges are unsupported.
+- Undocumented NMOS opcodes and bank-switch mapper families other than F8/F6 (including 3F, E0, and FA) are unsupported.
 - NTSC is the current timing profile; PAL auto-detection and PAL timing are not implemented.
 - TIA colors, object priority/copies, HMOVE, blanking, collision timing, audio modes, and RIOT details need further reference validation.
 - Paddle charge timing is approximate and has not been validated against all real paddle titles.

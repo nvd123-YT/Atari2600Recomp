@@ -10,7 +10,7 @@ The exporter is available from both the GUI and CLI:
 atari2600-cli export-project "game.a26" --output-dir ./exports
 ~~~
 
-The CLI and GUI use the same exporter. The command expects a raw 2 KiB or 4 KiB linear cartridge image and a parent output folder. It creates a game-named child folder, reports its location, and refuses to overwrite an existing destination. The original ROM file is not copied or embedded. The manifest and generated metadata record its size, reset vector, and SHA-256. The standalone launcher requires the user to select a matching ROM file before gameplay can start.
+The CLI and GUI use the same exporter. The command accepts a raw 2 KiB or 4 KiB linear cartridge, an 8 KiB F8 cartridge, or a 16 KiB F6 cartridge and a parent output folder. It creates a game-named child folder, reports its location, and refuses to overwrite an existing destination. The original ROM file is not copied or embedded. The manifest and generated metadata record its size, reset vector, and SHA-256. The standalone launcher requires the user to select a matching ROM file before gameplay can start.
 
 ## GUI workflow
 

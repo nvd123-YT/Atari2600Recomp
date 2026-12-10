@@ -65,6 +65,79 @@ void test_console_switch_read_diagnostics() {
   assert((released.last_swchb&0x01U)!=0U);
 }
 
+void test_f8_f6_bank_switch_hotspots() {
+  std::vector<std::uint8_t> f8(8192,0);
+  std::fill(f8.begin(),f8.begin()+4096,0x30);
+  std::fill(f8.begin()+4096,f8.end(),0x31);
+  f8[4096+0xff8]=0xa1;
+  f8[0xff8]=0xa0;
+  f8[4096+0xff9]=0xb1;
+  f8[0xff9]=0xb0;
+  f8[8192-4]=0x00;
+  f8[8192-3]=0xf0;
+  const auto parsed_f8=atari2600::parse_cartridge(std::move(f8),"f8-hotspots");
+  assert(parsed_f8);
+  atari2600::AtariMachine f8_machine;
+  assert(f8_machine.load(parsed_f8.cartridge));
+  assert(f8_machine.cartridge_bank()==1);
+  auto& f8_bus=f8_machine.native_cpu_bus();
+  std::uint64_t cycle=f8_machine.cpu_cycles();
+  f8_bus.begin_instruction(cycle);
+  assert(f8_bus.read(0x1ff8,0)==0xa0);
+  f8_bus.end_instruction(1);
+  ++cycle;
+  assert(f8_machine.cartridge_bank()==0);
+  f8_bus.begin_instruction(cycle);
+  assert(f8_bus.read(0x1ff9,0)==0xb1);
+  f8_bus.end_instruction(1);
+  ++cycle;
+  assert(f8_machine.cartridge_bank()==1);
+  f8_bus.begin_instruction(cycle);
+  f8_bus.write(0x1ff8,0,0);
+  f8_bus.end_instruction(1);
+  ++cycle;
+  assert(f8_machine.cartridge_bank()==0);
+  f8_machine.reset();
+  assert(f8_machine.cartridge_bank()==1);
+
+  std::vector<std::uint8_t> f6(16384,0);
+  for(std::size_t bank=0;bank<4;++bank)
+    std::fill(f6.begin()+static_cast<std::ptrdiff_t>(bank*4096U),
+              f6.begin()+static_cast<std::ptrdiff_t>((bank+1U)*4096U),
+              static_cast<std::uint8_t>(0x40U+bank));
+  const auto parsed_f6=atari2600::parse_cartridge(std::move(f6),"f6-hotspots");
+  assert(parsed_f6);
+  atari2600::AtariMachine f6_machine;
+  assert(f6_machine.load(parsed_f6.cartridge));
+  assert(f6_machine.cartridge_bank()==3);
+  auto& f6_bus=f6_machine.native_cpu_bus();
+  cycle=f6_machine.cpu_cycles();
+  for(std::uint8_t bank=0;bank<4;++bank) {
+    const auto hotspot=static_cast<std::uint16_t>(0x1ff6U+bank);
+    f6_bus.begin_instruction(cycle);
+    f6_bus.write(hotspot,0,0);
+    f6_bus.end_instruction(1);
+    ++cycle;
+    assert(f6_machine.cartridge_bank()==bank);
+  }
+
+  // Save states restore the mapper's active bank, not just CPU/RAM/TIA state.
+  f6_bus.begin_instruction(cycle);
+  f6_bus.write(0x1ff6,0,0);
+  f6_bus.end_instruction(1);
+  ++cycle;
+  assert(f6_machine.cartridge_bank()==0);
+  std::vector<std::uint8_t> state;
+  std::string error;
+  assert(f6_machine.save_state(state,error));
+  f6_bus.begin_instruction(cycle);
+  f6_bus.write(0x1ff9,0,0);
+  f6_bus.end_instruction(1);
+  assert(f6_machine.cartridge_bank()==3);
+  assert(f6_machine.load_state(state,error));
+  assert(f6_machine.cartridge_bank()==0);
+}
+
 void test_ntsc_palette_lookup() {
   auto machine=make_test_machine();
   auto& bus=machine.native_cpu_bus();
@@ -254,6 +327,7 @@ int main() {
   assert(fast_paddle.paddle_position(0)==0);
   assert(slow_paddle.paddle_position(0)==255);
   test_console_switch_read_diagnostics();
+  test_f8_f6_bank_switch_hotspots();
   test_ntsc_palette_lookup();
   test_vertical_delay_latch();
   test_hmove_blanks_only_eight_pixels();

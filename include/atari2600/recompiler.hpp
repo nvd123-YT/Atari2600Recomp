@@ -12,6 +12,7 @@
 namespace atari2600 {
 
 struct DecodedInstruction {
+  std::uint8_t bank{};
   std::uint16_t address{};
   std::uint8_t opcode{};
   std::uint8_t operand_low{};
@@ -20,9 +21,13 @@ struct DecodedInstruction {
   std::uint16_t next_address{};
   std::uint16_t branch_target{};
   bool has_branch_target{false};
+  bool has_bank_switch{false};
+  bool dynamic_bank_switch{false};
+  std::uint8_t bank_switch_to{};
 };
 
 struct StaticCodeBlock {
+  std::uint8_t bank{};
   std::uint16_t address{};
   std::vector<std::uint16_t> instructions;
   bool ends_in_control_flow{false};
@@ -61,6 +66,7 @@ public:
 };
 
 struct RomAnalysis {
+  std::uint8_t entry_bank{};
   std::uint16_t entry_point{};
   std::size_t instruction_count{};
   std::size_t basic_block_count{};

@@ -26,7 +26,7 @@ void print_help() {
       << "  atari2600-cli recompile <rom> --output-dir <generated-src>\n"
       << "  atari2600-cli export-project <rom> --output-dir <parent-folder>\n"
       << "  atari2600-cli run <rom> [--frames N] [--screenshot image.ppm] [--max-cycles N]\n\n"
-      << "Supported cartridges: raw 2 KiB and 4 KiB linear images (.a26, .bin, .rom).\n"
+      << "Supported cartridges: 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 images (.a26, .bin, .rom).\n"
       << "analyze/disassemble statically inspect reachable 6507 code; run is a bring-up harness.\n";
 }
 
@@ -276,7 +276,7 @@ int main(int argc, char** argv) {
   std::cout << "Cartridge:  " << cart.source.filename().string() << '\n'
             << "ROM size:   " << cart.size() << " bytes ("
             << (cart.size() / 1024) << " KiB)\n"
-            << "Mapper:     2K/4K linear (no bank switching)\n"
+            << "Mapper:     " << cart.mapper_name() << '\n'
             << "Reset:      $" << std::uppercase << std::hex
             << std::setw(4) << std::setfill('0') << cart.reset_vector
             << std::dec << '\n'

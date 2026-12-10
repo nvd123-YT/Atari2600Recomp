@@ -545,6 +545,7 @@ struct MachineStateSnapshot {
   std::array<std::uint8_t,4> paddle_position{};
   std::array<std::uint8_t,2> paddle_fire{};
   std::uint8_t switches{};
+  std::uint8_t cartridge_bank{};
   std::uint64_t instruction_start{},elapsed_cycles{};
   InputDiagnostics input_diagnostics{};
 };
@@ -578,11 +579,17 @@ struct AtariMachine::Impl {
   std::array<std::uint8_t,4> paddle_position{128,128,128,128};
   std::array<bool,2> paddle_fire{false,false};
   std::uint8_t switches{0xff};
+  std::uint8_t cartridge_bank{};
   std::uint64_t instruction_start{};
   std::uint64_t elapsed_cycles{};
   bool is_loaded{false};
   std::string error;
   InputDiagnostics input_diagnostics{};
+
+  void activate_cartridge_hotspot(std::uint16_t address) noexcept {
+    const int selected=cartridge.bank_for_hotspot(address);
+    if(selected>=0) cartridge_bank=static_cast<std::uint8_t>(selected);
+  }
 
   void sync_to(std::uint64_t target) {
     if (target <= elapsed_cycles) return;
@@ -597,7 +604,8 @@ struct AtariMachine::Impl {
   [[nodiscard]] std::uint8_t read_bus(std::uint16_t raw_address) {
     const auto address = static_cast<std::uint16_t>(raw_address & 0x1fffU);
     if ((address & 0x1000U) != 0) {
-      return static_cast<std::uint8_t>(cartridge.read(address));
+      activate_cartridge_hotspot(address);
+      return cartridge.read_bank(cartridge_bank,address);
     }
     if ((address & 0x0080U) != 0) {
       if ((address & 0x0200U) != 0) {
@@ -622,7 +630,10 @@ struct AtariMachine::Impl {
 
   void write_bus(std::uint16_t raw_address, std::uint8_t value) {
     const auto address = static_cast<std::uint16_t>(raw_address & 0x1fffU);
-    if ((address & 0x1000U) != 0) return;
+    if ((address & 0x1000U) != 0) {
+      activate_cartridge_hotspot(address);
+      return;
+    }
     if ((address & 0x0080U) != 0) {
       if ((address & 0x0200U) != 0) riot.write(address,value);
       else ram[address & 0x007fU] = value;
@@ -658,8 +669,9 @@ AtariMachine::AtariMachine(AtariMachine&&) noexcept = default;
 AtariMachine& AtariMachine::operator=(AtariMachine&&) noexcept = default;
 
 bool AtariMachine::load(Cartridge cartridge) {
-  if (cartridge.size() != 2048 && cartridge.size() != 4096) {
-    impl_->error = "Only raw 2 KiB and 4 KiB linear cartridges are supported.";
+  if (cartridge.size() != 2048 && cartridge.size() != 4096 &&
+      cartridge.size() != 8192 && cartridge.size() != 16384) {
+    impl_->error = "Supported cartridges are 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6.";
     impl_->is_loaded = false;
     return false;
   }
@@ -670,6 +682,7 @@ bool AtariMachine::load(Cartridge cartridge) {
 }
 
 void AtariMachine::reset() {
+  impl_->cartridge_bank=impl_->cartridge.initial_bank();
   impl_->ram.fill(0);
   impl_->tia.reset();
   impl_->riot.reset();
@@ -697,6 +710,10 @@ void AtariMachine::reset() {
 
 bool AtariMachine::loaded() const noexcept { return impl_->is_loaded; }
 const Cartridge& AtariMachine::cartridge() const noexcept { return impl_->cartridge; }
+std::uint8_t AtariMachine::cartridge_bank() const noexcept { return impl_->cartridge_bank; }
+void AtariMachine::activate_cartridge_hotspot(std::uint16_t address) noexcept {
+  if(impl_&&impl_->is_loaded) impl_->activate_cartridge_hotspot(address);
+}
 const CpuState& AtariMachine::cpu_state() const noexcept { return impl_->cpu; }
 CpuState& AtariMachine::native_cpu_state() noexcept { return impl_->cpu; }
 CpuBus& AtariMachine::native_cpu_bus() noexcept { return *this; }
@@ -830,7 +847,7 @@ bool AtariMachine::save_state(std::vector<std::uint8_t>& bytes,std::string& erro
   }
   MachineStateSnapshot saved{};
   saved.magic=kMachineStateMagic;
-  saved.version=1;
+  saved.version=2;
   saved.pixel_count=static_cast<std::uint32_t>(Tia::Width*Tia::Height);
   std::copy(impl_->cartridge.sha256.begin(),impl_->cartridge.sha256.end(),saved.rom_sha256.begin());
   saved.cpu=impl_->cpu;
@@ -876,6 +893,7 @@ bool AtariMachine::save_state(std::vector<std::uint8_t>& bytes,std::string& erro
   }
   saved.paddle_position=impl_->paddle_position;
   saved.switches=impl_->switches;
+  saved.cartridge_bank=impl_->cartridge_bank;
   saved.instruction_start=impl_->instruction_start;
   saved.elapsed_cycles=impl_->elapsed_cycles;
   saved.input_diagnostics=impl_->input_diagnostics;
@@ -902,7 +920,10 @@ bool AtariMachine::load_state(std::span<const std::uint8_t> bytes,std::string& e
   }
   MachineStateSnapshot saved{};
   std::memcpy(&saved,bytes.data(),sizeof(saved));
-  if(saved.magic!=kMachineStateMagic||saved.version!=1U||saved.pixel_count!=pixel_count) {
+  const bool compatible_legacy_state=saved.version==1U&&
+      impl_->cartridge.bank_count()==1U;
+  if(saved.magic!=kMachineStateMagic||
+     (saved.version!=2U&&!compatible_legacy_state)||saved.pixel_count!=pixel_count) {
     error="Save-state header/version is invalid.";
     return false;
   }
@@ -926,7 +947,8 @@ bool AtariMachine::load_state(std::span<const std::uint8_t> bytes,std::string& e
      saved.tia.scanline<0||saved.tia.scanline>1000000||
      !std::isfinite(saved.tia.audio_dc_filter)||
      saved.tia.audio_clock_phase>=38U||saved.tia.audio_sample_phase>=1193182U||
-     saved.riot.prescale==0U||saved.riot.divider==0U) {
+     saved.riot.prescale==0U||saved.riot.divider==0U||
+     (!compatible_legacy_state&&saved.cartridge_bank>=impl_->cartridge.bank_count())) {
     error="Save state contains invalid hardware state values.";
     return false;
   }
@@ -982,6 +1004,8 @@ bool AtariMachine::load_state(std::span<const std::uint8_t> bytes,std::string& e
   }
   impl_->paddle_position=saved.paddle_position;
   impl_->switches=saved.switches;
+  impl_->cartridge_bank=compatible_legacy_state
+      ?impl_->cartridge.initial_bank():saved.cartridge_bank;
   impl_->instruction_start=saved.instruction_start;
   impl_->elapsed_cycles=saved.elapsed_cycles;
   impl_->input_diagnostics=saved.input_diagnostics;

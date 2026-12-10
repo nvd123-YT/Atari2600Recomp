@@ -115,8 +115,8 @@ The performance overlay shows measured game FPS, speed multiplier, total frames,
 
 - A successful export means the static native generator accepted the currently analyzed code and created the source project. It does not certify the title.
 - The native runtime fails closed if execution reaches a program counter that has no generated block. It does not silently fall back to interpreting the ROM.
-- Dynamic or overlapping control flow, undocumented opcodes, bank-switched cartridges, and hardware timing still limit compatibility.
-- The current loader targets raw 2 KiB and 4 KiB linear cartridges. Bank-switching mapper support is not included.
+- Dynamic or overlapping control flow, undocumented opcodes, bank-switch mapper families other than F8/F6 (including 3F, E0, and FA), and hardware timing still limit compatibility.
+- The raw loader accepts 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 images. F8 switches banks at $1FF8/$1FF9; F6 switches at $1FF6-$1FF9. Other mapper types are not inferred from ROM size.
 - If CMake cannot fetch dependencies, check Git and internet access or install a compatible SDL3 package and configure again.
 - If the compiler or CMake is not found, install the platform's C++ build tools and CMake, then reopen the terminal so PATH changes take effect.
 - If the game builds but stops at runtime, record the runtime error and test ROM hash. A compiled executable is not the same as a fully verified playable game.

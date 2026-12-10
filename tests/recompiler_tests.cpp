@@ -54,5 +54,52 @@ int main() {
   const auto illegal_cart=atari2600::parse_cartridge(std::move(illegal_rom));
   const auto illegal_analysis=atari2600::RomAnalyzer::analyze(illegal_cart.cartridge);
   assert(illegal_analysis.unsupported_opcode_count==1);
+
+  // F8 analysis follows the $1FF8 hotspot and discovers native code in bank 0.
+  std::vector<std::uint8_t> f8(8192,0xea);
+  const std::uint8_t bank_one_program[]={
+      0xa9,0x00,             // F000: LDA #$00
+      0x8d,0xf8,0x1f,        // F002: STA $1FF8 (switch to bank 0)
+      0x4c,0x10,0xf0         // F005: JMP $F010
+  };
+  const std::uint8_t bank_zero_program[]={
+      0x4c,0x10,0xf0         // F005 in bank 0: JMP $F010
+  };
+  std::copy(std::begin(bank_one_program),std::end(bank_one_program),f8.begin()+4096);
+  std::copy(std::begin(bank_zero_program),std::end(bank_zero_program),f8.begin()+5);
+  f8[0x10]=0x4c;
+  f8[0x11]=0x10;
+  f8[0x12]=0xf0;
+  f8[8192-4]=0x00;
+  f8[8192-3]=0xf0;
+  const auto f8_cart=atari2600::parse_cartridge(std::move(f8),"f8-analysis.a26");
+  assert(f8_cart);
+  const auto f8_analysis=atari2600::RomAnalyzer::analyze(f8_cart.cartridge);
+  assert(f8_analysis.entry_bank==1);
+  const auto has_instruction=[&](std::uint8_t bank,std::uint16_t address) {
+    return std::any_of(f8_analysis.instructions.begin(),f8_analysis.instructions.end(),
+        [&](const auto& instruction) {
+          return instruction.bank==bank&&instruction.address==address;
+        });
+  };
+  assert(has_instruction(1,0xf000));
+  assert(has_instruction(1,0xf002));
+  assert(has_instruction(0,0xf005));
+  assert(has_instruction(0,0xf010));
+  const auto f8_native=atari2600::NativeRecompiler::generate_cpp(
+      f8_cart.cartridge,f8_analysis);
+  assert(f8_native.success);
+  assert(f8_native.source.find("switch (machine.cartridge_bank())")!=std::string::npos);
+  assert(f8_native.source.find("machine.activate_cartridge_hotspot")!=std::string::npos);
+  assert(f8_native.source.find("case 0:")!=std::string::npos);
+  assert(f8_native.source.find("case 1:")!=std::string::npos);
+
+  std::vector<std::uint8_t> f6_rom(16384,0xea);
+  f6_rom[16384-4]=0x00;
+  f6_rom[16384-3]=0xf0;
+  const auto f6_cart=atari2600::parse_cartridge(std::move(f6_rom),"f6-analysis.a26");
+  assert(f6_cart);
+  const auto f6_analysis=atari2600::RomAnalyzer::analyze(f6_cart.cartridge);
+  assert(f6_analysis.entry_bank==3);
   return 0;
 }

@@ -45,7 +45,7 @@ struct MachineRunResult {
 
 // First playable-system integration target: 13-bit Atari address decoding,
 // cycle-synchronized TIA/RIOT access, and a software-rendered 160-pixel raster.
-// This currently supports linear 2 KiB/4 KiB cartridges only.
+// This currently supports 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 cartridges.
 class AtariMachine final : private CpuBus {
 public:
   static constexpr int ScreenWidth = 160;
@@ -64,6 +64,10 @@ public:
   void reset();
   [[nodiscard]] bool loaded() const noexcept;
   [[nodiscard]] const Cartridge& cartridge() const noexcept;
+  [[nodiscard]] std::uint8_t cartridge_bank() const noexcept;
+  // Native dispatchers call this when an instruction begins at a cartridge
+  // hotspot, matching the fetch-side bank switch performed by the interpreter.
+  void activate_cartridge_hotspot(std::uint16_t address) noexcept;
   [[nodiscard]] const CpuState& cpu_state() const noexcept;
   [[nodiscard]] CpuState& native_cpu_state() noexcept;
   [[nodiscard]] CpuBus& native_cpu_bus() noexcept;

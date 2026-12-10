@@ -2,9 +2,9 @@
 
 ## Implemented compiler outputs
 
-For a supported raw 2 KiB or 4 KiB linear cartridge whose static analysis covers the reachable documented instructions, the native generator emits:
+For supported raw 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 cartridges whose static analysis covers the reachable documented instructions and statically discovered bank transitions, the native generator emits:
 
-- native_blocks.cpp: a PC-addressed dispatcher containing a case for each statically recovered basic block. Each instruction calls a compile-time-specialized native C++ implementation.
+- native_blocks.cpp: a bank-and-PC-addressed dispatcher containing a case for each statically recovered basic block. F8/F6 hotspot instructions end their block so execution resumes in the newly selected bank. Each instruction calls a compile-time-specialized native C++ implementation.
 - native_blocks.hpp: the dispatcher declaration.
 - native_game_data.cpp and native_game_data.hpp: size, reset-vector, and SHA-256 identity metadata only. The raw ROM is loaded from a user-selected file at launch and validated before the machine is made runnable.
 - native_game_entry.cpp: the generated standalone-game adapter. It forwards joystick, paddle, console switches, native frame execution, video, audio, and errors.
@@ -67,7 +67,7 @@ This exercises the actual emitted project rather than a hand-written copy of the
 
 - Resolve dynamic, computed, overlapping, or data-dependent control-flow paths that are not covered by static block discovery. Unknown PCs currently fail closed.
 - Validate CPU flags, bus timing, and TIA/RIOT/audio side effects against trusted reference tests and traces.
-- Add tested cartridge mapper support and undocumented instructions as demanded by target ROMs.
+- Add other cartridge mapper families only with verified hotspots, RAM/EEPROM behavior, and native-analysis transitions; file size alone does not identify every Atari cartridge board. Add undocumented instructions as demanded by target ROMs.
 - Validate NTSC/PAL timing, graphics, audio, and exact joystick/paddle behavior for real games.
 - Run repeatable real gameplay tests for each user-supplied ROM, including its expected controller, reset behavior, sustained sessions, video, and audio.
 

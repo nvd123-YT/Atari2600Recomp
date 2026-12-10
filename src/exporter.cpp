@@ -174,7 +174,7 @@ std::string make_manifest(const Cartridge& cartridge,const RomAnalysis& analysis
       << "    \"sha256\": \"" << cartridge.sha256 << "\",\n"
       << "    \"reset_vector\": \"" << std::hex << std::uppercase
       << cartridge.reset_vector << std::dec << "\",\n"
-      << "    \"mapper\": \"2K/4K linear\",\n"
+      << "    \"mapper\": \"" << cartridge.mapper_name() << "\",\n"
       << "    \"region\": \"NTSC initial profile\",\n"
       << "    \"controllers\": [\"joystick\", \"paddle\"]\n"
       << "  },\n"
