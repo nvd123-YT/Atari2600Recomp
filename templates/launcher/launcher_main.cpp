@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -78,8 +79,9 @@ struct AppState {
   int capture_joystick_button{-1};
   bool pending_select_pulse{false};
   bool running{true};
-  bool options_open{false};
-  bool paused{false};
+  bool options_open{true};
+  bool paused{true};
+  bool game_started{false};
   bool step_requested{false};
   std::string runtime_error;
   std::filesystem::path preferences_file;
@@ -282,123 +284,220 @@ recomp::InputState make_input(AppState& state) {
   return input;
 }
 
+void apply_display_scaling(SDL_Window* window,SDL_Renderer* renderer,
+                           const ImGuiStyle& base_style,float base_font_scale) {
+  float pixel_density=SDL_GetWindowPixelDensity(window);
+  if(!std::isfinite(pixel_density)||pixel_density<=0.0F) pixel_density=1.0F;
+  if(!SDL_SetRenderScale(renderer,pixel_density,pixel_density))
+    SDL_Log("Could not apply renderer pixel-density scale %.3f: %s",pixel_density,SDL_GetError());
+  float display_scale=SDL_GetWindowDisplayScale(window);
+  if(!std::isfinite(display_scale)||display_scale<=0.0F) display_scale=pixel_density;
+  const float content_scale=display_scale/pixel_density;
+  ImGui::GetStyle()=base_style;
+  ImGui::GetStyle().ScaleAllSizes(content_scale);
+  ImGui::GetIO().FontGlobalScale=base_font_scale*content_scale;
+  int window_width=0,window_height=0,pixel_width=0,pixel_height=0;
+  SDL_GetWindowSize(window,&window_width,&window_height);
+  SDL_GetWindowSizeInPixels(window,&pixel_width,&pixel_height);
+  SDL_Log("Display scaling: window=%dx%d pixels=%dx%d pixel-density=%.3f display-scale=%.3f ui-scale=%.3f",
+    window_width,window_height,pixel_width,pixel_height,pixel_density,display_scale,content_scale);
+}
+
 void draw_options(AppState& state) {
-  if (!state.options_open) return;
-  ImGui::SetNextWindowSize(ImVec2(520,650),ImGuiCond_FirstUseEver);
-  if (!ImGui::Begin("Game Options",&state.options_open,ImGuiWindowFlags_NoNavInputs|ImGuiWindowFlags_NoNavFocus)) {
-    ImGui::End();
-    return;
+  if(!state.options_open) return;
+  const ImVec2 display_size=ImGui::GetIO().DisplaySize;
+  ImGui::SetNextWindowPos(ImVec2(0.0F,0.0F),ImGuiCond_Always);
+  ImGui::SetNextWindowSize(display_size,ImGuiCond_Always);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(24,18));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(12,10));
+  const auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
+    ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus|
+    ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoNavInputs|ImGuiWindowFlags_NoNavFocus;
+  ImGui::Begin("##generated_game_launcher",nullptr,flags);
+  ImGui::TextColored(ImVec4(0.98F,0.76F,0.32F,1.0F),"%s",GAME_LAUNCHER_PROJECT_NAME);
+  ImGui::SameLine();
+  ImGui::TextDisabled("NATIVE GAME LAUNCHER");
+  ImGui::SameLine();
+  const float right=ImGui::GetWindowWidth()-ImGui::GetStyle().WindowPadding.x-270.0F;
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),right));
+  const char* start_label=state.game_started?"RESUME GAME":"START GAME";
+  if(ImGui::Button(start_label,ImVec2(180,44))) {
+    state.game_started=true;
+    state.options_open=false;
+    state.paused=false;
+    state.pending_select_pulse=false;
+    state.action_pressed_latch.fill(false);
   }
+  ImGui::SameLine();
+  if(ImGui::Button("QUIT",ImVec2(100,44))) state.running=false;
+  ImGui::TextDisabled("Configure controls, display and audio. Press Escape during play to return here.");
+  ImGui::Separator();
 
-  if (ImGui::CollapsingHeader("Display",ImGuiTreeNodeFlags_DefaultOpen)) {
-    if (ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) save_settings(state);
-    if (ImGui::Checkbox("Smooth pixel filtering",&state.settings.linear_filter)) {
-      if (state.texture) SDL_SetTextureScaleMode(
-          state.texture,state.settings.linear_filter?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
-      save_settings(state);
-    }
-    if (ImGui::Checkbox("Scanline overlay",&state.settings.scanlines)) save_settings(state);
-    if (ImGui::Checkbox("Fullscreen",&state.settings.fullscreen)) {
-      SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
-      save_settings(state);
-    }
-  }
-
-  if (ImGui::CollapsingHeader("Audio",ImGuiTreeNodeFlags_DefaultOpen)) {
-    if (ImGui::Checkbox("Mute", &state.settings.muted)) save_settings(state);
-    if (ImGui::SliderFloat("Volume",&state.settings.volume,0.0F,2.0F,"%.2f")) save_settings(state);
-  }
-
-  if (ImGui::CollapsingHeader("Keyboard remapping")) {
-    for (std::size_t i=0;i<kActionCount;++i) {
-      ImGui::PushID(static_cast<int>(i));
-      ImGui::TextUnformatted(kActionNames[i]);
-      ImGui::SameLine(220);
-      const auto* key_name=SDL_GetScancodeName(state.settings.keys[i]);
-      const std::string label=state.capture_key==static_cast<int>(i)
-          ? "Press a key..." : (key_name[0] ? key_name : "Unmapped");
-      if (ImGui::Button(label.c_str(),ImVec2(180,0))) {
-        state.capture_key=static_cast<int>(i);
+  if(ImGui::BeginTabBar("generated_launcher_tabs",ImGuiTabBarFlags_FittingPolicyScroll)) {
+    if(ImGui::BeginTabItem("Controls")) {
+      ImGui::Spacing();
+      ImGui::TextWrapped("Keyboard input works independently of controllers. Select a binding, then press the key or button to assign it.");
+      if(state.gamepad) ImGui::Text("SDL gamepad detected: %s",SDL_GetGamepadName(state.gamepad));
+      else if(state.joystick) ImGui::Text("Raw controller detected: %s",SDL_GetJoystickName(state.joystick));
+      else ImGui::TextDisabled("No controller detected. Connect a USB/Bluetooth controller to use it.");
+      const ImVec2 available=ImGui::GetContentRegionAvail();
+      ImGui::BeginChild("##launcher_controls_scroll",ImVec2(0,available.y-56.0F),ImGuiChildFlags_Borders);
+      if(ImGui::BeginTable("generated_bindings",4,
+          ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Action",ImGuiTableColumnFlags_WidthStretch,1.15F);
+        ImGui::TableSetupColumn("Keyboard",ImGuiTableColumnFlags_WidthStretch,0.9F);
+        ImGui::TableSetupColumn("SDL Gamepad",ImGuiTableColumnFlags_WidthStretch,0.9F);
+        ImGui::TableSetupColumn("Raw joystick",ImGuiTableColumnFlags_WidthStretch,0.9F);
+        ImGui::TableHeadersRow();
+        for(std::size_t i=0;i<kActionCount;++i) {
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::TextUnformatted(kActionNames[i]);
+          ImGui::TableSetColumnIndex(1);
+          ImGui::PushID(static_cast<int>(i));
+          const auto* key_name=SDL_GetScancodeName(state.settings.keys[i]);
+          const std::string key_label=state.capture_key==static_cast<int>(i)
+            ?"Press a key...":(key_name[0]?key_name:"Unmapped");
+          if(ImGui::Button(key_label.c_str(),ImVec2(-1,32))) {
+            state.capture_key=static_cast<int>(i);
+            state.capture_button=-1;
+            state.capture_joystick_button=-1;
+          }
+          ImGui::PopID();
+          ImGui::TableSetColumnIndex(2);
+          if(i<kGamepadActionCount) {
+            ImGui::PushID(static_cast<int>(100+i));
+            const std::string button_label=state.capture_button==static_cast<int>(i)
+              ?"Press a button...":button_name(state.settings.buttons[i]);
+            if(ImGui::Button(button_label.c_str(),ImVec2(-1,32))) {
+              state.capture_button=static_cast<int>(i);
+              state.capture_key=-1;
+              state.capture_joystick_button=-1;
+            }
+            ImGui::PopID();
+          } else ImGui::TextDisabled("Keyboard / analog");
+          ImGui::TableSetColumnIndex(3);
+          if(i<kGamepadActionCount) {
+            ImGui::PushID(static_cast<int>(200+i));
+            const int mapped=state.settings.joystick_buttons[i];
+            const std::string raw_label=state.capture_joystick_button==static_cast<int>(i)
+              ?"Press a button...":(mapped<0?"Unmapped":"Button "+std::to_string(mapped+1));
+            if(ImGui::Button(raw_label.c_str(),ImVec2(-1,32))) {
+              state.capture_joystick_button=static_cast<int>(i);
+              state.capture_key=-1;
+              state.capture_button=-1;
+            }
+            ImGui::PopID();
+          } else ImGui::TextDisabled("Keyboard / analog");
+        }
+        ImGui::EndTable();
+      }
+      ImGui::Spacing();
+      ImGui::TextUnformatted("ANALOG PADDLE AXES");
+      const char* axes[]={"Left Stick X","Left Stick Y","Right Stick X","Right Stick Y",
+                          "Left Trigger","Right Trigger"};
+      for(std::size_t i=0;i<state.settings.paddle_axes.size();++i) {
+        ImGui::PushID(static_cast<int>(300+i));
+        ImGui::Text("Paddle %zu",i+1);
+        ImGui::SameLine(150);
+        int selected=static_cast<int>(state.settings.paddle_axes[i]);
+        if(ImGui::Combo("##paddle_axis",&selected,axes,SDL_GAMEPAD_AXIS_COUNT)) {
+          state.settings.paddle_axes[i]=static_cast<SDL_GamepadAxis>(selected);
+          save_settings(state);
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndChild();
+      if(ImGui::Button("Restore default controls",ImVec2(240,40))) {
+        set_default_controls(state.settings);
+        state.key_down.fill(false);
+        state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+        state.capture_key=-1;
         state.capture_button=-1;
         state.capture_joystick_button=-1;
-      }
-      ImGui::PopID();
-    }
-  }
-
-  if (ImGui::CollapsingHeader("Controller remapping")) {
-    for (std::size_t i=0;i<state.settings.buttons.size();++i) {
-      ImGui::PushID(static_cast<int>(100+i));
-      ImGui::TextUnformatted(kActionNames[i]);
-      ImGui::SameLine(220);
-      const std::string label=state.capture_button==static_cast<int>(i)
-          ? "Press a button..." : button_name(state.settings.buttons[i]);
-      if (ImGui::Button(label.c_str(),ImVec2(180,0))) {
-        state.capture_button=static_cast<int>(i);
-        state.capture_key=-1;
-        state.capture_joystick_button=-1;
-      }
-      ImGui::PopID();
-    }
-    ImGui::Separator();
-    const char* axes[]={"Left Stick X","Left Stick Y","Right Stick X","Right Stick Y",
-                        "Left Trigger","Right Trigger"};
-    for (std::size_t i=0;i<4;++i) {
-      ImGui::PushID(static_cast<int>(300+i));
-      ImGui::Text("Paddle %zu axis",i+1);
-      ImGui::SameLine(220);
-      int selected=static_cast<int>(state.settings.paddle_axes[i]);
-      if (ImGui::Combo("##paddle-axis",&selected,axes,SDL_GAMEPAD_AXIS_COUNT)) {
-        state.settings.paddle_axes[i]=static_cast<SDL_GamepadAxis>(selected);
+        state.paddle_values.fill(128);
         save_settings(state);
       }
-      ImGui::PopID();
+      ImGui::EndTabItem();
     }
-  }
-
-  if (ImGui::CollapsingHeader("Raw joystick remapping")) {
-    for (std::size_t i=0;i<state.settings.joystick_buttons.size();++i) {
-      ImGui::PushID(static_cast<int>(500+i));
-      ImGui::TextUnformatted(kActionNames[i]);
-      ImGui::SameLine(220);
-      const int mapped=state.settings.joystick_buttons[i];
-      const std::string label=state.capture_joystick_button==static_cast<int>(i)
-          ? "Press a button..." : (mapped<0 ? "Unmapped" : "Button "+std::to_string(mapped+1));
-      if (ImGui::Button(label.c_str(),ImVec2(180,0))) {
-        state.capture_joystick_button=static_cast<int>(i);
-        state.capture_key=-1;
-        state.capture_button=-1;
+    if(ImGui::BeginTabItem("Video")) {
+      ImGui::Spacing();
+      ImGui::TextWrapped("The Atari picture is presented in its corrected 4:3 view. Nearest-neighbour scaling keeps original pixels crisp.");
+      if(ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) save_settings(state);
+      if(ImGui::Checkbox("Smooth pixel filtering",&state.settings.linear_filter)) {
+        if(state.texture) SDL_SetTextureScaleMode(state.texture,
+          state.settings.linear_filter?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
+        save_settings(state);
       }
-      ImGui::PopID();
+      if(ImGui::Checkbox("Scanline overlay",&state.settings.scanlines)) save_settings(state);
+      if(ImGui::Checkbox("Fullscreen",&state.settings.fullscreen)) {
+        SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
+        save_settings(state);
+      }
+      ImGui::TextDisabled("Scanlines are off by default. They can be enabled here as an optional visual effect.");
+      ImGui::EndTabItem();
     }
-    ImGui::TextDisabled("For controllers without an SDL gamepad mapping.");
-  }
-
-  if (ImGui::CollapsingHeader("Game actions")) {
-    if (ImGui::Button("Reset game")) { state.game->reset(); state.runtime_error.clear(); state.paused=false; }
-    ImGui::SameLine();
-    if (ImGui::Button(state.paused ? "Resume" : "Pause")) state.paused=!state.paused;
-    ImGui::SameLine();
-    if (ImGui::Button("Step frame")) state.step_requested=true;
-    ImGui::TextDisabled("Save states and rewind are not available in this generated runtime yet.");
-  }
-
-  if (!state.runtime_error.empty()) {
-    ImGui::Separator();
-    ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
-  }
-  if (ImGui::Button("Restore default controls")) {
-    set_default_controls(state.settings);
-    state.key_down.fill(false);
-    state.button_down.fill(false);
-    state.action_pressed_latch.fill(false);
-    state.capture_key=-1;
-    state.capture_button=-1;
-    state.capture_joystick_button=-1;
-    state.paddle_values.fill(128);
-    save_settings(state);
+    if(ImGui::BeginTabItem("Audio")) {
+      ImGui::Spacing();
+      if(ImGui::Checkbox("Mute game audio",&state.settings.muted)) save_settings(state);
+      if(ImGui::SliderFloat("Volume",&state.settings.volume,0.0F,2.0F,"%.0f%%")) save_settings(state);
+      ImGui::EndTabItem();
+    }
+    if(ImGui::BeginTabItem("Game")) {
+      ImGui::Spacing();
+      if(ImGui::Button("Reset game",ImVec2(180,42))) {
+        state.game->reset();
+        state.runtime_error.clear();
+        state.paused=true;
+        state.options_open=true;
+        state.game_started=false;
+        state.action_pressed_latch.fill(false);
+        state.pending_select_pulse=false;
+      }
+      ImGui::SameLine();
+      if(ImGui::Button("Step one frame",ImVec2(180,42))) state.step_requested=true;
+      ImGui::TextDisabled("RESET and MODE remain visible during gameplay. F2 resets; Tab selects the next game mode.");
+      ImGui::TextDisabled("Save states and rewind are not available in this generated runtime yet.");
+      if(!state.runtime_error.empty()) {
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
+      }
+      ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
   }
   ImGui::End();
+  ImGui::PopStyleVar(3);
+}
+
+void draw_game_hud(AppState& state) {
+  // Keep RESET and MODE available during play; the full launcher opens with Escape.
+  ImGui::SetNextWindowPos(ImVec2(18,18),ImGuiCond_Always);
+  ImGui::SetNextWindowBgAlpha(0.84F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,8.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(10,8));
+  ImGui::Begin("##generated_game_controls",nullptr,
+    ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
+    ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNavInputs|
+    ImGuiWindowFlags_NoNavFocus|ImGuiWindowFlags_NoMove);
+  if(ImGui::Button("RESET",ImVec2(92,38))) {
+    state.game->reset();
+    state.runtime_error.clear();
+    state.paused=false;
+    state.game_started=true;
+    state.action_pressed_latch.fill(false);
+    state.pending_select_pulse=false;
+  }
+  ImGui::SameLine();
+  if(ImGui::Button("MODE",ImVec2(92,38))) {
+    state.pending_select_pulse=true;
+    state.paused=false;
+    state.game_started=true;
+  }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
 }
 
 } // namespace
@@ -432,7 +531,18 @@ int main() {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::StyleColorsDark();
-  // Game-control keys must never double as launcher navigation/activation.
+  auto& io=ImGui::GetIO();
+  io.FontGlobalScale=1.3F;
+  auto& style=ImGui::GetStyle();
+  style.ScaleAllSizes(1.25F);
+  style.WindowRounding=10.0F;
+  style.FrameRounding=6.0F;
+  style.GrabRounding=6.0F;
+  style.WindowBorderSize=0.0F;
+  style.FramePadding=ImVec2(12,9);
+  style.ItemSpacing=ImVec2(12,10);
+  const ImGuiStyle base_style=style;
+  constexpr float base_font_scale=1.3F;
   if (!ImGui_ImplSDL3_InitForSDLRenderer(window,renderer) ||
       !ImGui_ImplSDLRenderer3_Init(renderer)) {
     ImGui::DestroyContext();
@@ -442,6 +552,8 @@ int main() {
     SDL_Quit();
     return 1;
   }
+
+  apply_display_scaling(window,renderer,base_style,base_font_scale);
 
   AppState state;
   state.game=std::move(game);
@@ -482,7 +594,11 @@ int main() {
           if(event.key.key==SDLK_ESCAPE) {
             state.options_open=!state.options_open;
             state.paused=state.options_open;
+            if(!state.options_open) state.game_started=true;
             state.action_pressed_latch.fill(false);
+          }
+          if(event.key.key==SDLK_TAB&&!state.options_open) {
+            state.pending_select_pulse=true;
           }
           if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; state.options_open=false; state.pending_select_pulse=false; state.action_pressed_latch.fill(false); }
           if (event.key.key==SDLK_F11) {
@@ -659,16 +775,8 @@ int main() {
     ImGui_ImplSDL3_NewFrame();
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui::NewFrame();
-    ImGui::SetNextWindowPos(ImVec2(12,12),ImGuiCond_FirstUseEver);
-    ImGui::Begin("Game",nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoNavInputs|ImGuiWindowFlags_NoNavFocus);
-    ImGui::TextUnformatted(GAME_LAUNCHER_PROJECT_NAME);
-    ImGui::SameLine();
-    if (ImGui::Button("Options (Esc)")) state.options_open=true;
-    if (state.paused) ImGui::TextUnformatted("Paused");
-    if (!state.runtime_error.empty())
-      ImGui::TextColored(ImVec4(1.0F,0.3F,0.2F,1.0F),"%s",state.runtime_error.c_str());
-    ImGui::End();
-    draw_options(state);
+    if(state.options_open) draw_options(state);
+    else draw_game_hud(state);
     ImGui::Render();
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(),renderer);
     SDL_RenderPresent(renderer);
