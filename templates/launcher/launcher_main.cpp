@@ -77,6 +77,7 @@ struct Settings {
   bool turbo_fire{false};
   int rewind_seconds{2};
   std::array<bool,2> difficulty_b{};
+  bool black_white{false};
   std::array<bool,4> paddle_inverted{};
   std::array<SDL_Scancode,kActionCount> keys{};
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
@@ -173,6 +174,7 @@ void save_settings(const AppState& state) {
       << "rewind_seconds=" << state.settings.rewind_seconds << '\n'
       << "difficulty_b_0=" << state.settings.difficulty_b[0] << '\n'
       << "difficulty_b_1=" << state.settings.difficulty_b[1] << '\n'
+      << "black_white=" << state.settings.black_white << '\n'
       << "fullscreen=" << state.settings.fullscreen << '\n'
       << "muted=" << state.settings.muted << '\n'
       << "volume=" << state.settings.volume << '\n'
@@ -219,6 +221,7 @@ void load_settings(AppState& state) {
       else if (key=="rewind_seconds") state.settings.rewind_seconds=std::clamp(std::stoi(value),1,8);
       else if (key=="difficulty_b_0") state.settings.difficulty_b[0]=std::stoi(value)!=0;
       else if (key=="difficulty_b_1") state.settings.difficulty_b[1]=std::stoi(value)!=0;
+      else if (key=="black_white") state.settings.black_white=std::stoi(value)!=0;
       else if (key=="fullscreen") state.settings.fullscreen=std::stoi(value)!=0;
       else if (key=="muted") state.settings.muted=std::stoi(value)!=0;
       else if (key=="volume") {
@@ -776,7 +779,7 @@ recomp::InputState make_input(AppState& state) {
   input.paddle_fire={p0.fire,p1.fire};
   input.reset_pressed=state.reset_frames_remaining>0;
   input.select_pressed=state.pending_select_pulse;
-  input.color_pressed=keys&&keys[SDL_SCANCODE_F1]!=0;
+  input.color_pressed=state.settings.black_white||(keys&&keys[SDL_SCANCODE_F1]!=0);
   return input;
 }
 
@@ -1088,6 +1091,7 @@ void draw_options(AppState& state) {
       ImGui::TextDisabled("Hold F9 while playing to rewind. History is kept in memory and capped at 64 MiB.");
       ImGui::TextWrapped("%s",state.rewind_status.c_str());
       if(ImGui::Checkbox("Turbo fire (both players)",&state.settings.turbo_fire)) save_settings(state);
+      if(ImGui::Checkbox("Black and white mode",&state.settings.black_white)) save_settings(state);
       for(std::size_t player=0;player<2;++player) {
         const std::string label=std::string("Player ")+std::to_string(player+1)+
             " difficulty switch: "+(state.settings.difficulty_b[player]?"B":"A");
@@ -1192,6 +1196,11 @@ void draw_game_hud(AppState& state) {
   const std::string p2_diff=std::string("P2 ")+(state.settings.difficulty_b[1]?"B":"A");
   if(ImGui::Button(p2_diff.c_str(),ImVec2(64,36))) {
     state.settings.difficulty_b[1]=!state.settings.difficulty_b[1];
+    save_settings(state);
+  }
+  ImGui::SameLine();
+  if(ImGui::Button(state.settings.black_white?"B/W":"COLOR",ImVec2(72,36))) {
+    state.settings.black_white=!state.settings.black_white;
     save_settings(state);
   }
   ImGui::SameLine();
