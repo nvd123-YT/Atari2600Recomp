@@ -69,6 +69,8 @@ struct AppState {
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
   std::array<SDL_GamepadAxis,4> paddle_axes{};
   std::array<bool,kKeyboardActionCount> key_down{};
+  // Preserve taps that begin and end between two emulated 60 Hz frames.
+  std::array<bool,kKeyboardActionCount> action_pressed_latch{};
   std::array<bool,kGamepadActionCount> button_down{};
   std::array<Sint16,SDL_GAMEPAD_AXIS_COUNT> axis_values{};
   std::array<std::uint8_t,4> paddle_values{128,128,128,128};
@@ -189,12 +191,18 @@ const char* gamepad_axis_name(SDL_GamepadAxis axis) {
   }
 }
 
-bool action_down(const AppState& state,std::size_t action) {
-  return state.key_down[action] ||
-      (action<state.button_down.size() && state.button_down[action]);
+bool action_down(const AppState& state,std::size_t action,const bool* physical_keys) {
+  const SDL_Scancode scancode=SDL_GetScancodeFromKey(state.keys[action]);
+  const bool polled_key=physical_keys && scancode>SDL_SCANCODE_UNKNOWN &&
+      scancode<SDL_SCANCODE_COUNT && physical_keys[scancode];
+  const bool keyboard=state.key_down[action] || state.action_pressed_latch[action] || polled_key;
+  const bool gamepad=action<state.buttons.size() && state.gamepad &&
+      (state.button_down[action] || SDL_GetGamepadButton(state.gamepad,state.buttons[action]));
+  return keyboard || gamepad;
 }
 
 void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
+  const bool* physical_keys=SDL_GetKeyboardState(nullptr);
   const auto axis = [&state](SDL_GamepadAxis selected) -> Sint16 {
     if (state.gamepad==nullptr) return 0;
     return SDL_GetGamepadAxis(state.gamepad,selected);
@@ -204,17 +212,17 @@ void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
   };
 
   atari2600::JoystickState player0{
-      action_down(state,P0Up) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),true),
-      action_down(state,P0Down) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),false),
-      action_down(state,P0Left) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),true),
-      action_down(state,P0Right) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),false),
-      action_down(state,P0Fire)};
+      action_down(state,P0Up,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),true),
+      action_down(state,P0Down,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTY),false),
+      action_down(state,P0Left,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),true),
+      action_down(state,P0Right,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_LEFTX),false),
+      action_down(state,P0Fire,physical_keys)};
   atari2600::JoystickState player1{
-      action_down(state,P1Up) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),true),
-      action_down(state,P1Down) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),false),
-      action_down(state,P1Left) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),true),
-      action_down(state,P1Right) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),false),
-      action_down(state,P1Fire)};
+      action_down(state,P1Up,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),true),
+      action_down(state,P1Down,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTY),false),
+      action_down(state,P1Left,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),true),
+      action_down(state,P1Right,physical_keys) || direction(axis(SDL_GAMEPAD_AXIS_RIGHTX),false),
+      action_down(state,P1Fire,physical_keys)};
   state.machine.set_joystick(0,player0);
   state.machine.set_joystick(1,player1);
   state.machine.set_paddle_fire(0,player0.fire);
@@ -236,8 +244,10 @@ void refresh_controller_inputs(AppState& state,bool nudge_keyboard_paddles) {
     if (nudge_keyboard_paddles) {
       const auto decrease=10U+i*2U;
       const auto increase=decrease+1U;
-      if (state.key_down[decrease] != state.key_down[increase]) {
-        const int delta=state.key_down[increase] ? 4 : -4;
+      const bool decrease_down=action_down(state,decrease,physical_keys);
+      const bool increase_down=action_down(state,increase,physical_keys);
+      if (decrease_down != increase_down) {
+        const int delta=increase_down ? 4 : -4;
         state.paddle_values[i]=static_cast<std::uint8_t>(
             std::clamp(static_cast<int>(state.paddle_values[i])+delta,0,255));
       }
@@ -481,12 +491,21 @@ int main() {
           state.keys[static_cast<std::size_t>(state.capture_key_action)]=event.key.key;
           state.capture_key_action=-1;
           state.key_down.fill(false);
+          state.action_pressed_latch.fill(false);
           save_controls(state);
         } else if (!event.key.repeat || !pressed) {
           for (std::size_t i=0;i<state.keys.size();++i) {
-            if (state.keys[i]==event.key.key) state.key_down[i]=pressed;
+            if (state.keys[i]!=event.key.key) continue;
+            state.key_down[i]=pressed;
+            if (pressed && state.playing) state.action_pressed_latch[i]=true;
           }
         }
+      }
+      if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
+        state.key_down.fill(false);
+        state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+        state.axis_values.fill(0);
       }
 
       if (event.type==SDL_EVENT_GAMEPAD_ADDED && state.gamepad==nullptr) {
@@ -505,10 +524,13 @@ int main() {
           state.buttons[static_cast<std::size_t>(state.capture_button_action)]=button;
           state.capture_button_action=-1;
           state.button_down.fill(false);
+          state.action_pressed_latch.fill(false);
           save_controls(state);
         } else {
           for (std::size_t i=0;i<state.buttons.size();++i) {
-            if (state.buttons[i]==button) state.button_down[i]=pressed;
+            if (state.buttons[i]!=button) continue;
+            state.button_down[i]=pressed;
+            if (pressed && state.playing) state.action_pressed_latch[i]=true;
           }
         }
       } else if (event.type==SDL_EVENT_GAMEPAD_AXIS_MOTION) {
@@ -523,12 +545,14 @@ int main() {
     if (state.loaded && state.playing && now>=next_frame_deadline) {
       refresh_controller_inputs(state,true);
       const auto run=state.machine.run_frame();
+      state.action_pressed_latch.fill(false);
       queue_audio(audio_stream,state.machine);
       if (!run.ok) { state.runtime_error=run.error; state.playing=false; }
       next_frame_deadline=now+frame_period_ns;
     } else if (state.loaded && request_frame_step) {
       refresh_controller_inputs(state,true);
       const auto run=state.machine.run_frame();
+      state.action_pressed_latch.fill(false);
       queue_audio(audio_stream,state.machine);
       if (!run.ok) { state.runtime_error=run.error; state.playing=false; }
       request_frame_step=false;
@@ -562,11 +586,13 @@ int main() {
     ImGui::BeginDisabled(!state.loaded);
     if (ImGui::Button(state.playing ? "Pause Preview" : "Run Preview",ImVec2(150,36))) {
       state.playing=!state.playing;
+      if (state.playing) state.action_pressed_latch.fill(false);
       next_frame_deadline=SDL_GetTicksNS();
     }
     ImGui::SameLine();
     if (ImGui::Button("Reset",ImVec2(100,36))) {
       state.machine.reset();
+      state.action_pressed_latch.fill(false);
       state.runtime_error.clear();
       next_frame_deadline=SDL_GetTicksNS();
     }
