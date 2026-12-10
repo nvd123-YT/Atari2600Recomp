@@ -87,7 +87,28 @@ The exported source project includes a PC-addressed native block dispatcher, gen
 
 The launcher provides a native window, game presentation, reset and fullscreen controls, keyboard and SDL gamepad input, four paddle input channels, and audio output where supported by the generated runtime. Use Escape to open Options. The default keyboard controls are arrow keys plus Space for joystick 1 and WASD plus F for joystick 2; paddle keyboard controls are J/L, I/K, and the numeric keypad. The Options screen allows remapping.
 
-## 7. Compatibility limits and troubleshooting
+## 7. Included player features and shortcuts
+
+The standalone launcher provides these controls and tools:
+
+| Shortcut | Action |
+|---|---|
+| Escape | Open/close the launcher Options screen |
+| F2 | Reset the game |
+| F3 | Toggle the performance/input diagnostics overlay |
+| F5 | Start input recording, or stop and save the current recording |
+| F6 | Replay the last saved input session |
+| F11 | Toggle fullscreen |
+| F12 | Capture a BMP screenshot |
+| Tab | Pulse the Atari SELECT/MODE switch |
+
+The in-game HUD also keeps RESET, MODE, PAUSE/RESUME, and SHOT buttons visible during play. The Options screen includes keyboard/gamepad remapping, a live joystick/paddle tester, analog deadzone, per-paddle inversion, integer scaling, filtering, scanlines, volume, slow motion/fast-forward, pause-on-focus-loss, playtime, input recording/replay, and screenshot capture.
+
+Screenshots are stored as numbered BMP files in the game's application-data screenshots directory. The last input replay is stored as last-session.rpl in that game's application-data directory. Each game's settings, replay, and screenshots are kept separately. Replays store controller/switch input per frame, not video or audio. Starting a replay resets the generated game and re-applies the recorded input sequence. Recording starts from a fresh game reset so the replay has a consistent starting point.
+
+The performance overlay shows measured game FPS, speed multiplier, total frames, bus-port read counts, RESET/SELECT switch-read counts, and recording/replay state. Fast-forward/slow-motion automatically mutes audio; normal speed uses the configured audio settings.
+
+## 8. Compatibility limits and troubleshooting
 
 - A successful export means the static native generator accepted the currently analyzed code and created the source project. It does not certify the title.
 - The native runtime fails closed if execution reaches a program counter that has no generated block. It does not silently fall back to interpreting the ROM.
