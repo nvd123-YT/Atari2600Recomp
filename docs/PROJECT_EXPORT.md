@@ -41,6 +41,7 @@ The exact number of generated native blocks depends on the ROM. A typical export
   README.md
   CMakeLists.txt
   recomp-manifest.json
+  recomplauncher.json
   LICENSE.template
   THIRD_PARTY_NOTICES.md
   .gitignore
@@ -79,7 +80,7 @@ The exact number of generated native blocks depends on the ROM. A typical export
       build.yml
 ~~~
 
-The project includes generated native blocks and ROM identity metadata (not ROM bytes), the required runtime source/header files, an SDL3 launcher with a ROM picker and SHA-256 validation, a game adapter, build definition, startup test, manifest, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a GitHub Actions build workflow.
+The project includes generated native blocks and ROM identity metadata (not ROM bytes), the required runtime source/header files, an SDL3 launcher with a ROM picker and SHA-256 validation, a game adapter, build definition, startup test, Atari recomp manifest, **RecompLauncher profile**, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a per-game GitHub Actions build/release workflow.
 
 ## Build the exported game into a native executable
 
@@ -111,15 +112,15 @@ The generated launcher is built together with the generated game and runtime. It
 
 ## Automated build workflow
 
-Each exported project includes .github/workflows/build.yml. When the folder is pushed to a user-owned GitHub repository, the workflow builds and runs tests on Linux, macOS, and Windows. The project itself can also be built locally with the CMake commands above.
+Each exported project includes `.github/workflows/build.yml`. Push the generated folder to a game repository on `main` and it builds/tests Linux x86_64, Apple Silicon macOS, and Windows x64, then publishes a versioned GitHub Release after every platform passes. The first release is `v1.0`; later releases increment the minor number (`v1.1`, `v1.2`, and so on). Downloads include a Linux AppImage and tarball, macOS DMG and ZIP, and Windows EXE and ZIP, plus SHA-256 checksums. Pull requests run the platform builds/tests without publishing a release.
 
-This per-game CI workflow is separate from the main Atari 2600 Recomp repository's GUI/CLI release workflow.
+The top-level `recomplauncher.json` registers the game with RecompLauncher. It asks for the exact user-owned ROM, passes the selected file to the launcher, and redirects settings/saves/logs/screenshots into that game's RecompLauncher data folder. Its per-game settings expose display, scaling, filtering, speed, color palette, audio, CRT effects, controller deadzone, rewind length, turbo fire, phosphor, diagnostics, auto-resume, and live input monitoring. Each game export receives its own profile and project-specific release workflow.
 
 ## Player features included in every export
 
 The generated launcher includes remappable keyboard, SDL gamepad, and raw joystick inputs; a live input tester; configurable analog deadzone; independent paddle-axis inversion; pause/resume; frame stepping; automatic pause on focus loss; fullscreen and display filters; volume control; and persistent per-game preferences.
 
-Additional session features are available in Options and through shortcuts: F3 toggles diagnostics, F5/F6 record and replay inputs, F7/F8 save/load, hold F9 rewinds, and F12 saves a BMP screenshot. F2 resets, F11 toggles fullscreen, Tab pulses SELECT/MODE, and Escape opens Options. The HUD provides RESET, MODE, P1/P2 difficulty A/B switches, SAVE/LOAD, PAUSE/RESUME, and SHOT. Video effects include brightness, contrast, saturation, palette selection, scanline strength, and phosphor persistence.
+Additional session features are available in Options and through shortcuts: F3 toggles diagnostics, F5/F6 record and replay inputs, F7/F8 save/load, hold F9 rewinds, F10 toggles a live joystick/paddle monitor, and F12 saves a BMP screenshot. Auto-resume writes a separate checksummed state periodically (default 60 seconds, configurable from 10 to 300 seconds) and again on exit; it restores on the next launch without overwriting the three manual slots. A per-game session log is written to `logs/game.log`. F2 resets, F11 toggles fullscreen, Tab pulses SELECT/MODE, and Escape opens Options. The HUD provides RESET, MODE, P1/P2 difficulty A/B switches, SAVE/LOAD, PAUSE/RESUME, and SHOT. Video effects include brightness, contrast, saturation, palette selection, scanline strength, and phosphor persistence.
 
 Each exported game stores its own settings, playtime, screenshots, last-session.rpl, three save-state slots, and rewind buffer in its application-data location. Save states restore CPU, RAM, TIA/RIOT state, timing, input switches, and framebuffer, and are tied to the game ROM hash with an integrity checksum. Rewind uses full snapshots, defaults to two seconds, supports up to eight seconds, and is capped at 64 MiB. Replays record inputs rather than video/audio. Slow motion and fast-forward are adjustable from 0.25x to 4x; audio is muted when the speed differs from 1x.
 
