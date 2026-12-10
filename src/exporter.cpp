@@ -378,8 +378,7 @@ ProjectExportResult ProjectExporter::export_project(
     {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},
     {"templates/launcher/tests/native_startup.cpp","tests/native_startup.cpp"},
     {"templates/launcher/include/launcher/session_tools.hpp","include/launcher/session_tools.hpp"},
-    {"templates/launcher/tests/session_tools_tests.cpp","tests/session_tools_tests.cpp"},
-    {"templates/launcher/CMakeLists.txt","CMakeLists.txt"}
+    {"templates/launcher/tests/session_tools_tests.cpp","tests/session_tools_tests.cpp"}
   };
   for (const auto& [source,destination] : runtime_files) {
     if (!copy_required_file(root,source,destination,project,result.error,result.generated_files)) {
@@ -387,6 +386,31 @@ ProjectExportResult ProjectExporter::export_project(
       result.project_directory.clear();
       return result;
     }
+  }
+
+  std::ifstream cmake_template(root/"templates/launcher/CMakeLists.txt",std::ios::binary);
+  if (!cmake_template) {
+    result.error="Could not open the standalone launcher CMake template.";
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
+  }
+  std::string cmake_content((std::istreambuf_iterator<char>(cmake_template)),
+                            std::istreambuf_iterator<char>());
+  const std::string generic_project="project(GeneratedAtariGame VERSION 1.0.0 LANGUAGES CXX)";
+  const std::string per_game_project="project("+project_name+" VERSION 1.0.0 LANGUAGES CXX)";
+  const auto project_declaration=cmake_content.find(generic_project);
+  if (project_declaration==std::string::npos) {
+    result.error="The standalone launcher CMake template has an unexpected project declaration.";
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
+  }
+  cmake_content.replace(project_declaration,generic_project.size(),per_game_project);
+  if (!write("CMakeLists.txt",cmake_content)) {
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
   }
 
   if (!write("src/generated/native_blocks.cpp",compiled.source) ||
