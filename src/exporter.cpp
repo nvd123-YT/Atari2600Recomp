@@ -190,6 +190,47 @@ std::string make_manifest(const Cartridge& cartridge,const RomAnalysis& analysis
   return out.str();
 }
 
+std::string make_recomplauncher_json(const std::string& project_name) {
+  std::ostringstream out;
+  out << "{\n"
+      << "  \"$schema\": \"https://recomplauncher.com/schema/recomplauncher.json\",\n"
+      << "  \"format\": 1,\n"
+      << "  \"name\": \"" << json_escape(project_name) << "\",\n"
+      << "  \"repo\": \"nvd123-YT/" << json_escape(project_name) << "\",\n"
+      << "  \"inputs\": [\n"
+      << "    {\n"
+      << "      \"id\": \"game\",\n"
+      << "      \"label\": \"Your matching Atari 2600 ROM dump (.a26, .bin, or .rom), the exact revision required by this build\",\n"
+      << "      \"role\": \"game\",\n"
+      << "      \"formats\": [{ \"type\": \"file\", \"extensions\": [\"a26\", \"bin\", \"rom\"] }]\n"
+      << "    }\n"
+      << "  ],\n"
+      << "  \"start\": {\n"
+      << "    \"program\": [\"game-launcher.exe\", \"game-launcher.app\", \"game-launcher.AppImage\", \"bin/game-launcher\"],\n"
+      << "    \"args\": [\"--rom={input:game}\", \"--user-dir={data}/user\"]\n"
+      << "  },\n"
+      << "  \"settings\": [\n"
+      << "    { \"id\": \"display_mode\", \"label\": \"Display mode\", \"help\": \"Choose windowed or fullscreen startup. This can also be changed in the game launcher.\", \"in\": \"args\", \"choices\": [{ \"label\": \"Windowed\", \"args\": [\"--windowed\"] }, { \"label\": \"Fullscreen\", \"args\": [\"--fullscreen\"] }] },\n"
+      << "    { \"id\": \"speed\", \"label\": \"Emulation speed\", \"help\": \"Slow motion and fast-forward. Audio is automatically muted away from 1x.\", \"in\": \"args\", \"choices\": [{ \"label\": \"0.5x\", \"args\": [\"--speed=0.5\"] }, { \"label\": \"1x\", \"args\": [\"--speed=1\"] }, { \"label\": \"2x\", \"args\": [\"--speed=2\"] }, { \"label\": \"4x\", \"args\": [\"--speed=4\"] }] },\n"
+      << "    { \"id\": \"palette\", \"label\": \"Color palette\", \"in\": \"args\", \"choices\": [{ \"label\": \"Original\", \"args\": [\"--palette=original\"] }, { \"label\": \"Grayscale\", \"args\": [\"--palette=grayscale\"] }, { \"label\": \"Amber\", \"args\": [\"--palette=amber\"] }, { \"label\": \"Green\", \"args\": [\"--palette=green\"] }, { \"label\": \"Cool\", \"args\": [\"--palette=cool\"] }] },\n"
+      << "    { \"id\": \"audio\", \"label\": \"Game audio\", \"in\": \"args\", \"choices\": [{ \"label\": \"On\", \"args\": [\"--audio\"] }, { \"label\": \"Muted\", \"args\": [\"--mute-audio\"] }] },\n"
+      << "    { \"id\": \"scanlines\", \"label\": \"CRT scanlines\", \"in\": \"args\", \"choices\": [{ \"label\": \"Off\", \"args\": [\"--no-scanlines\"] }, { \"label\": \"On\", \"args\": [\"--scanlines\"] }] }\n"
+      << "  ],\n"
+      << "  \"saves\": [\"{data}/user/save-slot-*.a26state\", \"{data}/user/auto-resume.a26state\"],\n"
+      << "  \"folders\": {\n"
+      << "    \"saves\": [{ \"path\": \"{data}/user\" }],\n"
+      << "    \"logs\": [{ \"path\": \"{data}/user/logs\" }],\n"
+      << "    \"screenshots\": [{ \"path\": \"{data}/user/screenshots\" }]\n"
+      << "  },\n"
+      << "  \"actions\": [\n"
+      << "    { \"id\": \"saves\", \"label\": \"Open Save Data\", \"help\": \"Three manual save slots and the automatic resume state.\", \"open\": \"saves\" },\n"
+      << "    { \"id\": \"logs\", \"label\": \"Open Logs\", \"help\": \"Session log for troubleshooting.\", \"open\": \"logs\" },\n"
+      << "    { \"id\": \"screenshots\", \"label\": \"Open Screenshots\", \"help\": \"Screenshots captured from the game.\", \"open\": \"screenshots\" }\n"
+      << "  ]\n"
+      << "}\n";
+  return out.str();
+}
+
 std::string make_readme(const std::string& title,const Cartridge& cartridge) {
   std::ostringstream out;
   out << "# " << title << " (Native Recompilation)\n\n";
