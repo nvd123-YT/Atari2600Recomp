@@ -90,7 +90,17 @@ constexpr std::array<ResolutionPreset,13> kResolutionPresets{{
 
 constexpr std::array<int,11> kUpscaleFactors{{0,1,2,3,4,6,8,10,12,16,20}};
 constexpr const char* kUpscaleLabels=
-    "Auto fit\0Native 1x\02x\03x\04x\06x\08x\010x\012x\016x\020x\0";
+    "Auto fit\0"
+    "Native 1x\0"
+    "2x\0"
+    "3x\0"
+    "4x\0"
+    "6x\0"
+    "8x\0"
+    "10x\0"
+    "12x\0"
+    "16x\0"
+    "20x\0";
 
 int resolution_index_for_size(int width,int height) {
   for(std::size_t i=1;i<kResolutionPresets.size();++i)
