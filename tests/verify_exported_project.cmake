@@ -99,6 +99,8 @@ foreach(required_text
     "--upscale="
     "kResolutionPresets"
     "kUpscaleFactors"
+    "SDL_GetFullscreenDisplayModes"
+    "SDL_SetWindowFullscreenMode"
     "save_auto_state"
     "append_session_log"
     "draw_input_overlay")
