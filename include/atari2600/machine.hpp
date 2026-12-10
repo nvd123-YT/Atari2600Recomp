@@ -73,6 +73,8 @@ public:
   [[nodiscard]] std::uint64_t cpu_cycles() const noexcept;
   [[nodiscard]] std::string_view last_error() const noexcept;
   [[nodiscard]] InputDiagnostics input_diagnostics() const noexcept;
+  [[nodiscard]] bool save_state(std::vector<std::uint8_t>& bytes, std::string& error) const;
+  [[nodiscard]] bool load_state(std::span<const std::uint8_t> bytes, std::string& error);
 
   void set_joystick(unsigned player, JoystickState state);
   // Paddle indices 0/1 are on controller port 0; 2/3 are on port 1.

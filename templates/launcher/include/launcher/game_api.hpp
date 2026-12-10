@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -25,6 +26,7 @@ struct InputState {
   bool reset_pressed{};
   bool select_pressed{};
   bool color_pressed{};
+  std::array<bool,2> difficulty_b{};
 };
 
 struct InputDiagnostics {
@@ -55,6 +57,12 @@ public:
   [[nodiscard]] virtual std::vector<float> take_audio_samples() = 0;
   [[nodiscard]] virtual std::string_view last_error() const = 0;
   [[nodiscard]] virtual InputDiagnostics input_diagnostics() const = 0;
+  [[nodiscard]] virtual bool save_state(std::vector<std::uint8_t>& bytes, std::string& error) const {
+    (void)bytes; error="Save states are not supported by this game adapter."; return false;
+  }
+  [[nodiscard]] virtual bool load_state(std::span<const std::uint8_t> bytes, std::string& error) {
+    (void)bytes; error="Save states are not supported by this game adapter."; return false;
+  }
 };
 
 [[nodiscard]] std::unique_ptr<Game> create_game();
