@@ -181,11 +181,18 @@ void load_settings(AppState& state) {
       else if (key=="scanlines") state.settings.scanlines=std::stoi(value)!=0;
       else if (key=="fullscreen") state.settings.fullscreen=std::stoi(value)!=0;
       else if (key=="muted") state.settings.muted=std::stoi(value)!=0;
-      else if (key=="volume") state.settings.volume=std::clamp(std::stof(value),0.0F,2.0F);
-      else if (key=="speed_multiplier")
-        state.settings.speed_multiplier=std::clamp(std::stof(value),0.25F,4.0F);
-      else if (key=="joystick_deadzone")
-        state.settings.joystick_deadzone=std::clamp(std::stof(value),0.05F,0.75F);
+      else if (key=="volume") {
+        const float parsed=std::stof(value);
+        state.settings.volume=std::isfinite(parsed)?std::clamp(parsed,0.0F,2.0F):0.8F;
+      } else if (key=="speed_multiplier") {
+        const float parsed=std::stof(value);
+        state.settings.speed_multiplier=std::isfinite(parsed)
+            ?std::clamp(parsed,0.25F,4.0F):1.0F;
+      } else if (key=="joystick_deadzone") {
+        const float parsed=std::stof(value);
+        state.settings.joystick_deadzone=std::isfinite(parsed)
+            ?std::clamp(parsed,0.05F,0.75F):0.28F;
+      }
       else if (key=="show_performance")
         state.settings.show_performance=std::stoi(value)!=0;
       else if (key=="pause_on_focus_loss")
@@ -554,8 +561,11 @@ recomp::InputState make_input(AppState& state) {
   } else if(state.joystick) {
     for(int i=0;i<SDL_GetNumJoystickAxes(state.joystick)&&i<4;++i) {
       const auto value=SDL_GetJoystickAxis(state.joystick,i);
-      state.paddle_values[static_cast<std::size_t>(i)]=static_cast<std::uint8_t>(
+      const auto mapped=static_cast<std::uint8_t>(
         (static_cast<std::uint32_t>(static_cast<int>(value)+32768)*255U)/65535U);
+      state.paddle_values[static_cast<std::size_t>(i)]=
+        state.settings.paddle_inverted[static_cast<std::size_t>(i)]
+            ?static_cast<std::uint8_t>(255U-mapped):mapped;
     }
   }
   for(std::size_t i=0;i<4;++i) {
@@ -742,6 +752,8 @@ void draw_options(AppState& state) {
         state.capture_button=-1;
         state.capture_joystick_button=-1;
         state.paddle_values.fill(128);
+        state.settings.paddle_inverted.fill(false);
+        state.settings.joystick_deadzone=0.28F;
         save_settings(state);
       }
       ImGui::EndTabItem();
