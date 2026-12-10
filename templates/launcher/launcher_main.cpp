@@ -1448,6 +1448,7 @@ void draw_options(AppState& state) {
         save_settings(state);
       if(ImGui::Checkbox("Use widescreen dashboard layout",&state.settings.widescreen_layout))
         save_settings(state);
+      ImGui::TextDisabled("Uses a 4:3 game viewport with a live status/controller panel filling the 16:9 side area; the game pixels are not stretched.");
       if(ImGui::Checkbox("Show gameplay HUD",&state.settings.show_game_hud))
         save_settings(state);
       if(ImGui::Checkbox("Use mouse as paddle 1",&state.settings.mouse_paddle))
@@ -1604,6 +1605,82 @@ void draw_performance_overlay(const AppState& state) {
   if(state.replaying) ImGui::Text("PLAYBACK %zu/%zu",
       state.replay_position,state.replay_frames.size());
   ImGui::End();
+}
+
+void draw_widescreen_panel(AppState& state) {
+  if(!state.settings.widescreen_layout||state.options_open) return;
+  const ImVec2 display=ImGui::GetIO().DisplaySize;
+  if(display.x<1.55F*display.y) return;
+  const float panel_x=display.x*0.75F;
+  ImGui::SetNextWindowPos(ImVec2(panel_x,0.0F),ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(display.x-panel_x,display.y),ImGuiCond_Always);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(18.0F,16.0F));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(8.0F,8.0F));
+  ImGui::SetNextWindowBgAlpha(0.96F);
+  ImGui::Begin("##widescreen_game_dashboard",nullptr,
+      ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
+      ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar|
+      ImGuiWindowFlags_NoNavInputs|ImGuiWindowFlags_NoNavFocus);
+  ImGui::TextColored(ImVec4(0.98F,0.76F,0.32F,1.0F),"%s",GAME_LAUNCHER_PROJECT_NAME);
+  ImGui::TextDisabled("ATARI 2600  /  WIDESCREEN DASHBOARD");
+  ImGui::Separator();
+  ImGui::TextColored(state.paused?ImVec4(1.0F,0.66F,0.32F,1.0F):
+      ImVec4(0.35F,0.88F,0.54F,1.0F),"%s",state.paused?"PAUSED":"PLAYING");
+  const auto seconds=state.playtime_ns/1000000000ULL;
+  ImGui::Text("Play time  %llu:%02llu:%02llu",
+      static_cast<unsigned long long>(seconds/3600ULL),
+      static_cast<unsigned long long>((seconds/60ULL)%60ULL),
+      static_cast<unsigned long long>(seconds%60ULL));
+  ImGui::Text("Frames     %llu",static_cast<unsigned long long>(state.total_frames));
+  ImGui::Text("Speed      %.2fx",state.settings.speed_multiplier);
+  if(state.measured_game_fps>0.0)
+    ImGui::Text("Game FPS   %.1f",state.measured_game_fps);
+  ImGui::Separator();
+  if(ImGui::Button("RESET GAME",ImVec2(-1,34))) restart_game(state);
+  if(ImGui::Button(state.paused?"RESUME GAME":"PAUSE GAME",ImVec2(-1,34))) {
+    state.paused=!state.paused;
+    state.last_playtime_tick_ns=SDL_GetTicksNS();
+    if(!state.paused) state.game_started=true;
+  }
+  if(ImGui::Button("SAVE CURRENT SLOT",ImVec2(-1,32)))
+    save_game_state(state,state.save_slot);
+  if(ImGui::Button("LOAD CURRENT SLOT",ImVec2(-1,32)))
+    load_game_state(state,state.save_slot);
+  if(ImGui::Button("TAKE SCREENSHOT",ImVec2(-1,32)))
+    capture_screenshot(state);
+  ImGui::Separator();
+  ImGui::TextUnformatted("CONTROLLERS");
+  const auto input=make_input(state);
+  for(std::size_t player=0;player<input.joysticks.size();++player) {
+    const auto& joy=input.joysticks[player];
+    ImGui::Text("PLAYER %zu",player+1);
+    ImGui::Text("U %s   D %s   L %s   R %s",
+        joy.up?"ON":"--",joy.down?"ON":"--",joy.left?"ON":"--",joy.right?"ON":"--");
+    ImGui::Text("FIRE %s   DIFFICULTY %s",
+        joy.fire?"ON":"--",state.settings.difficulty_b[player]?"B":"A");
+  }
+  for(std::size_t paddle=0;paddle<input.paddles.size();++paddle) {
+    const float value=static_cast<float>(input.paddles[paddle])/255.0F;
+    const std::string label="PADDLE "+std::to_string(paddle+1)+"  "+
+        std::to_string(static_cast<unsigned>(input.paddles[paddle]));
+    ImGui::ProgressBar(value,ImVec2(-1,14),label.c_str());
+  }
+  ImGui::Separator();
+  ImGui::TextUnformatted("SESSION");
+  ImGui::Text("Save slot  %d / 10",state.save_slot+1);
+  ImGui::Text("Recording  %s",state.recording?"YES":"NO");
+  ImGui::Text("Playback   %s",state.replaying?"YES":"NO");
+  ImGui::Text("Rewind     %s",state.rewind_held?"ACTIVE":"READY");
+  ImGui::Text("Turbo fire %s",state.settings.turbo_fire?"ON":"OFF");
+  ImGui::Text("Audio      %s",state.settings.muted?"MUTED":"ON");
+  ImGui::Separator();
+  ImGui::TextWrapped("F2 Reset   F3 Diagnostics   F4 Audio");
+  ImGui::TextWrapped("F5 Record   F6 Replay   F7 Save   F8 Load");
+  ImGui::TextWrapped("F9 Rewind   F10 Input   F11 Fullscreen   F12 Shot");
+  ImGui::TextDisabled("ESC opens the full game settings.");
+  ImGui::End();
+  ImGui::PopStyleVar(3);
 }
 
 void draw_input_overlay(AppState& state) {
@@ -2056,7 +2133,11 @@ int main(int argc,char** argv) {
           output_height=720;
         }
         constexpr float aspect=4.0F/3.0F;
-        float width=static_cast<float>(output_width);
+        const bool widescreen_dashboard=state.settings.widescreen_layout&&
+            static_cast<float>(output_width)/static_cast<float>(output_height)>=1.55F;
+        const float game_area_width=widescreen_dashboard
+            ?static_cast<float>(output_width)*0.75F:static_cast<float>(output_width);
+        float width=game_area_width;
         float height=width/aspect;
         if (height>static_cast<float>(output_height)) {
           height=static_cast<float>(output_height);
@@ -2073,7 +2154,7 @@ int main(int argc,char** argv) {
           }
         }
         const SDL_FRect destination{
-          (static_cast<float>(output_width)-width)*0.5F,
+          (game_area_width-width)*0.5F,
           (static_cast<float>(output_height)-height)*0.5F,width,height};
         SDL_RenderTexture(renderer,state.texture,nullptr,&destination);
         if (state.settings.scanlines) {
@@ -2101,6 +2182,7 @@ int main(int argc,char** argv) {
       draw_game_hud(state);
       draw_performance_overlay(state);
       draw_input_overlay(state);
+      draw_widescreen_panel(state);
     }
     ImGui::Render();
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(),renderer);
