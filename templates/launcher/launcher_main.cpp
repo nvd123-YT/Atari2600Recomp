@@ -2121,7 +2121,6 @@ int main(int argc,char** argv) {
   if(upscale_override>=0) {
     state.settings.upscale_mode=upscale_override;
     state.settings.integer_scale=true;
-    state.settings.linear_filter=false;
   }
   save_settings(state);
   if(!requested_rom.empty()) (void)load_rom_path(state,requested_rom);
