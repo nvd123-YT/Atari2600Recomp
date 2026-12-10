@@ -93,8 +93,10 @@ int main() {
     assert(contents.find("F5 starts/stops input recording")!=std::string::npos);
     assert(contents.find("F12 captures a BMP screenshot")!=std::string::npos);
     assert(contents.find("F10 toggles the live joystick/paddle input monitor")!=std::string::npos);
-    assert(contents.find("Auto-save/resume writes a separate checksummed state")!=std::string::npos);
+    assert(contents.find("Auto-save/resume periodically writes a separate checksummed state")!=std::string::npos);
     assert(contents.find("recomplauncher.json requests the matching user-owned ROM")!=std::string::npos);
+    assert(contents.find("## RecompLauncher and automatic releases")!=std::string::npos);
+    assert(contents.find("v1.0 initially")!=std::string::npos);
     assert(contents.find("ROM file is required at first launch")!=std::string::npos);
   }
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));
