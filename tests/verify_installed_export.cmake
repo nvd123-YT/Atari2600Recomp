@@ -68,9 +68,43 @@ foreach(_required IN ITEMS
     "include/atari2600/machine.hpp"
     "src/runtime/machine.cpp"
     "src/generated/native_blocks.cpp"
-    "recomp-manifest.json")
+    "recomp-manifest.json"
+    "recomplauncher.json"
+    ".github/workflows/build.yml")
   if(NOT EXISTS "${_project}/${_required}")
     message(FATAL_ERROR "Installed export is missing required payload file: ${_required}")
+  endif()
+endforeach()
+
+file(READ "${_project}/recomplauncher.json" _launcher_config)
+string(JSON _launcher_format ERROR_VARIABLE _launcher_json_error GET "${_launcher_config}" format)
+if(NOT _launcher_json_error STREQUAL "NOTFOUND" OR NOT _launcher_format EQUAL 1)
+  message(FATAL_ERROR "Installed exporter generated invalid RecompLauncher JSON: ${_launcher_json_error}")
+endif()
+string(JSON _launcher_rom_arg GET "${_launcher_config}" start args 0)
+if(NOT _launcher_rom_arg STREQUAL "--rom={input:game}")
+  message(FATAL_ERROR "RecompLauncher setup does not forward the selected matching ROM.")
+endif()
+string(JSON _launcher_data_arg GET "${_launcher_config}" start args 1)
+if(NOT _launcher_data_arg STREQUAL "--user-dir={data}/user")
+  message(FATAL_ERROR "RecompLauncher does not isolate this game's saves and settings.")
+endif()
+string(JSON _launcher_settings_count LENGTH "${_launcher_config}" settings)
+if(_launcher_settings_count LESS 15)
+  message(FATAL_ERROR "RecompLauncher profile is missing the expanded setting collection.")
+endif()
+
+file(READ "${_project}/.github/workflows/build.yml" _game_workflow)
+foreach(_required_text IN ITEMS
+    "synthetic-Recomp Build and Release"
+    "linuxdeploy"
+    "macos-15"
+    "windows-2025"
+    "gh release create"
+    "SHA256SUMS.txt")
+  string(FIND "${_game_workflow}" "${_required_text}" _found)
+  if(_found EQUAL -1)
+    message(FATAL_ERROR "Generated per-game workflow is missing: ${_required_text}")
   endif()
 endforeach()
 
