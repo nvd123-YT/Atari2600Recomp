@@ -279,7 +279,7 @@ recomp::InputState make_input(AppState& state) {
   input.paddles=state.paddle_values;
   input.paddle_fire={p0.fire,p1.fire};
   input.reset_pressed=keys&&keys[SDL_SCANCODE_F2]!=0;
-  input.select_pressed=(keys&&keys[SDL_SCANCODE_TAB]!=0)||state.pending_select_pulse;
+  input.select_pressed=state.pending_select_pulse;
   input.color_pressed=keys&&keys[SDL_SCANCODE_F1]!=0;
   return input;
 }
