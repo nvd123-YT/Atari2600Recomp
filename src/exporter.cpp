@@ -227,7 +227,12 @@ The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launche
 - Joystick 1: arrow keys + Space; joystick 2: WASD + F.
 - Keyboard keys and gamepad buttons are remappable in Options (Escape).
 - Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.
-- F2 resets; F11 toggles fullscreen. Options includes display scaling, filtering, scanlines, and audio volume.
+- F2 resets; F3 toggles the performance overlay; F5 starts/stops input recording; F6 replays the last saved input session; F7 quick-saves; F8 loads the selected save slot; hold F9 to rewind; F11 toggles fullscreen; F12 captures a BMP screenshot.
+- Escape opens Options. Configure game speed (0.25x–4x), joystick analog deadzone, paddle-axis inversion, pause-on-focus-loss, and performance diagnostics.
+- The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.
+- Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.
+- The HUD keeps RESET, MODE, both player difficulty switches, COLOR/B&W, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.
+- Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, save slots, rewind buffer, and playtime. Save states are checksummed and tied to the exported game's ROM identity.
 
 ## Compatibility note
 
@@ -374,7 +379,8 @@ ProjectExportResult ProjectExporter::export_project(
     {"templates/launcher/launcher_main.cpp","launcher/launcher_main.cpp"},
     {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},
     {"templates/launcher/tests/native_startup.cpp","tests/native_startup.cpp"},
-    {"templates/launcher/CMakeLists.txt","CMakeLists.txt"}
+    {"templates/launcher/include/launcher/session_tools.hpp","include/launcher/session_tools.hpp"},
+    {"templates/launcher/tests/session_tools_tests.cpp","tests/session_tools_tests.cpp"}
   };
   for (const auto& [source,destination] : runtime_files) {
     if (!copy_required_file(root,source,destination,project,result.error,result.generated_files)) {
@@ -382,6 +388,31 @@ ProjectExportResult ProjectExporter::export_project(
       result.project_directory.clear();
       return result;
     }
+  }
+
+  std::ifstream cmake_template(root/"templates/launcher/CMakeLists.txt",std::ios::binary);
+  if (!cmake_template) {
+    result.error="Could not open the standalone launcher CMake template.";
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
+  }
+  std::string cmake_content((std::istreambuf_iterator<char>(cmake_template)),
+                            std::istreambuf_iterator<char>());
+  const std::string generic_project="project(GeneratedAtariGame VERSION 1.0.0 LANGUAGES CXX)";
+  const std::string per_game_project="project("+project_name+" VERSION 1.0.0 LANGUAGES CXX)";
+  const auto project_declaration=cmake_content.find(generic_project);
+  if (project_declaration==std::string::npos) {
+    result.error="The standalone launcher CMake template has an unexpected project declaration.";
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
+  }
+  cmake_content.replace(project_declaration,generic_project.size(),per_game_project);
+  if (!write("CMakeLists.txt",cmake_content)) {
+    std::filesystem::remove_all(project,ec);
+    result.project_directory.clear();
+    return result;
   }
 
   if (!write("src/generated/native_blocks.cpp",compiled.source) ||

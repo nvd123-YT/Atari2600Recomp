@@ -52,6 +52,8 @@ The result is a native executable for the current host:
 
 The exported CMake project uses C++20 and fetches pinned SDL3 and Dear ImGui dependencies when suitable installed packages are not available. The first configure therefore needs Git and internet access unless those dependencies are already installed. More detailed platform instructions, optional installation commands, and troubleshooting are in [Building exported games](docs/BUILDING_EXPORTED_GAMES.md).
 
+Every exported game also gets a feature-rich launcher: remappable keyboard/gamepad controls, a live controller tester, adjustable analog deadzone and paddle inversion, per-game settings and playtime, slow motion/fast-forward, an FPS/input diagnostics overlay, BMP screenshots, input recording/replay, brightness/contrast/saturation, palette presets, scanline and phosphor effects, turbo fire, always-visible P1/P2 difficulty switches, COLOR/B&W switch, three save slots, and frame rewind. See [Building exported games](docs/BUILDING_EXPORTED_GAMES.md) for the controls and storage details.
+
 A successful compile proves that the generated source and launcher build; it does not by itself prove that the selected ROM completes real gameplay. Test the generated game with its intended controller, graphics, sound, reset behavior, and sustained play. Unknown native program counters stop with an error instead of switching to an interpreter.
 
 ## Main GUI and CLI build

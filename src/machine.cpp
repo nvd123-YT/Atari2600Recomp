@@ -4,9 +4,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <utility>
+#include <type_traits>
 #include <vector>
 
 namespace atari2600 {
@@ -501,6 +503,69 @@ struct Riot {
   }
 };
 
+
+struct TiaStateSnapshot {
+  std::array<std::uint8_t,0x40> reg{};
+  std::array<std::uint8_t,8> collisions{};
+  std::array<std::uint8_t,2> joystick{};
+  std::array<std::uint8_t,4> paddle_position{};
+  std::array<std::uint8_t,2> paddle_fire{};
+  std::uint32_t paddle_charge_cycles{};
+  std::uint8_t paddle_charging{};
+  std::array<std::uint8_t,2> audio_state{};
+  std::array<std::uint16_t,2> audio_divider{};
+  std::array<std::uint8_t,2> poly4{},poly5{};
+  std::uint32_t audio_clock_phase{};
+  std::uint64_t audio_sample_phase{};
+  float audio_dc_filter{};
+  std::array<std::int32_t,2> player_x{},missile_x{};
+  std::int32_t ball_x{},color_clock{},scanline{};
+  std::uint64_t frames{};
+  std::uint8_t vsync_seen{},wsync_pending{};
+  std::array<std::uint8_t,2> delayed_player_graphics{};
+  std::uint8_t delayed_ball_enable{},hmove_blank_current{};
+};
+struct RiotStateSnapshot {
+  std::array<std::uint8_t,128> ram{};
+  std::uint8_t swcha{},swchb{},swcha_input{},swchb_input{},swacnt{},swbcnt{},timer{};
+  std::uint16_t prescale{},divider{};
+  std::uint8_t underflow{};
+};
+struct MachineStateSnapshot {
+  std::array<char,8> magic{};
+  std::uint32_t version{};
+  std::uint32_t pixel_count{};
+  std::uint64_t checksum{};
+  std::array<char,65> rom_sha256{};
+  CpuState cpu{};
+  std::array<std::uint8_t,128> ram{};
+  TiaStateSnapshot tia{};
+  RiotStateSnapshot riot{};
+  std::array<std::uint8_t,2> joystick{};
+  std::array<std::uint8_t,4> paddle_position{};
+  std::array<std::uint8_t,2> paddle_fire{};
+  std::uint8_t switches{};
+  std::uint64_t instruction_start{},elapsed_cycles{};
+  InputDiagnostics input_diagnostics{};
+};
+static_assert(std::is_trivially_copyable_v<MachineStateSnapshot>);
+constexpr std::array<char,8> kMachineStateMagic{'A','2','6','S','T','A','T','1'};
+std::uint8_t pack_joystick(const JoystickState& value) {
+  return static_cast<std::uint8_t>((value.up?1U:0U)|(value.down?2U:0U)|
+      (value.left?4U:0U)|(value.right?8U:0U)|(value.fire?16U:0U));
+}
+JoystickState unpack_joystick(std::uint8_t value) {
+  return {(value&1U)!=0,(value&2U)!=0,(value&4U)!=0,(value&8U)!=0,(value&16U)!=0};
+}
+std::uint64_t machine_state_checksum(const std::vector<std::uint8_t>& bytes) {
+  std::uint64_t hash=1469598103934665603ULL;
+  for(const auto value:bytes) {
+    hash^=value;
+    hash*=1099511628211ULL;
+  }
+  return hash;
+}
+
 } // namespace
 
 struct AtariMachine::Impl {
@@ -755,6 +820,174 @@ MachineRunResult AtariMachine::run_native_frames(
     }
   }
   return total;
+}
+
+
+bool AtariMachine::save_state(std::vector<std::uint8_t>& bytes,std::string& error) const {
+  if(!impl_||!impl_->is_loaded||impl_->cartridge.sha256.size()!=64U) {
+    error="Cannot save state because no valid cartridge is loaded.";
+    return false;
+  }
+  MachineStateSnapshot saved{};
+  saved.magic=kMachineStateMagic;
+  saved.version=1;
+  saved.pixel_count=static_cast<std::uint32_t>(Tia::Width*Tia::Height);
+  std::copy(impl_->cartridge.sha256.begin(),impl_->cartridge.sha256.end(),saved.rom_sha256.begin());
+  saved.cpu=impl_->cpu;
+  saved.ram=impl_->ram;
+  const auto& tia=impl_->tia;
+  saved.tia.reg=tia.reg;
+  saved.tia.collisions=tia.collisions;
+  for(std::size_t i=0;i<2;++i) {
+    saved.tia.joystick[i]=pack_joystick(tia.joystick[i]);
+    saved.tia.paddle_fire[i]=tia.paddle_fire[i]?1U:0U;
+    saved.tia.audio_state[i]=tia.audio_state[i];
+    saved.tia.audio_divider[i]=tia.audio_divider[i];
+    saved.tia.poly4[i]=tia.poly4[i];
+    saved.tia.poly5[i]=tia.poly5[i];
+    saved.tia.player_x[i]=tia.player_x[i];
+    saved.tia.missile_x[i]=tia.missile_x[i];
+  }
+  saved.tia.paddle_position=tia.paddle_position;
+  saved.tia.paddle_charge_cycles=tia.paddle_charge_cycles;
+  saved.tia.paddle_charging=tia.paddle_charging?1U:0U;
+  saved.tia.audio_clock_phase=tia.audio_clock_phase;
+  saved.tia.audio_sample_phase=tia.audio_sample_phase;
+  saved.tia.audio_dc_filter=tia.audio_dc_filter;
+  saved.tia.ball_x=tia.ball_x;
+  saved.tia.color_clock=tia.color_clock;
+  saved.tia.scanline=tia.scanline;
+  saved.tia.frames=tia.frames;
+  saved.tia.vsync_seen=tia.vsync_seen?1U:0U;
+  saved.tia.wsync_pending=tia.wsync_pending?1U:0U;
+  saved.tia.delayed_player_graphics=tia.delayed_player_graphics;
+  saved.tia.delayed_ball_enable=tia.delayed_ball_enable?1U:0U;
+  saved.tia.hmove_blank_current=tia.hmove_blank_current?1U:0U;
+  const auto& riot=impl_->riot;
+  saved.riot.ram=riot.ram;
+  saved.riot.swcha=riot.swcha; saved.riot.swchb=riot.swchb;
+  saved.riot.swcha_input=riot.swcha_input; saved.riot.swchb_input=riot.swchb_input;
+  saved.riot.swacnt=riot.swacnt; saved.riot.swbcnt=riot.swbcnt;
+  saved.riot.timer=riot.timer; saved.riot.prescale=riot.prescale;
+  saved.riot.divider=riot.divider; saved.riot.underflow=riot.underflow?1U:0U;
+  for(std::size_t i=0;i<2;++i) {
+    saved.joystick[i]=pack_joystick(impl_->joystick[i]);
+    saved.paddle_fire[i]=impl_->paddle_fire[i]?1U:0U;
+  }
+  saved.paddle_position=impl_->paddle_position;
+  saved.switches=impl_->switches;
+  saved.instruction_start=impl_->instruction_start;
+  saved.elapsed_cycles=impl_->elapsed_cycles;
+  saved.input_diagnostics=impl_->input_diagnostics;
+  const auto pixel_bytes=impl_->tia.pixels.size()*sizeof(std::uint32_t);
+  bytes.resize(sizeof(saved)+pixel_bytes);
+  std::memcpy(bytes.data(),&saved,sizeof(saved));
+  std::memcpy(bytes.data()+sizeof(saved),impl_->tia.pixels.data(),pixel_bytes);
+  saved.checksum=machine_state_checksum(bytes);
+  std::memcpy(bytes.data(),&saved,sizeof(saved));
+  error.clear();
+  return true;
+}
+
+bool AtariMachine::load_state(std::span<const std::uint8_t> bytes,std::string& error) {
+  if(!impl_||!impl_->is_loaded||impl_->cartridge.sha256.size()!=64U) {
+    error="Cannot load state because no valid cartridge is loaded.";
+    return false;
+  }
+  constexpr auto pixel_count=static_cast<std::size_t>(Tia::Width*Tia::Height);
+  const auto expected_size=sizeof(MachineStateSnapshot)+pixel_count*sizeof(std::uint32_t);
+  if(bytes.size()!=expected_size) {
+    error="Save-state size is invalid or belongs to an incompatible format.";
+    return false;
+  }
+  MachineStateSnapshot saved{};
+  std::memcpy(&saved,bytes.data(),sizeof(saved));
+  if(saved.magic!=kMachineStateMagic||saved.version!=1U||saved.pixel_count!=pixel_count) {
+    error="Save-state header/version is invalid.";
+    return false;
+  }
+  if(std::string_view(saved.rom_sha256.data(),64)!=impl_->cartridge.sha256) {
+    error="This save state belongs to a different game.";
+    return false;
+  }
+  const auto stored_checksum=saved.checksum;
+  saved.checksum=0;
+  std::vector<std::uint8_t> checked(bytes.begin(),bytes.end());
+  std::memcpy(checked.data(),&saved,sizeof(saved));
+  if(machine_state_checksum(checked)!=stored_checksum) {
+    error="Save state failed its integrity check.";
+    return false;
+  }
+  const auto valid_bool=[](std::uint8_t value){return value<=1U;};
+  if(!valid_bool(saved.tia.paddle_charging)||!valid_bool(saved.tia.vsync_seen)||
+     !valid_bool(saved.tia.wsync_pending)||!valid_bool(saved.tia.delayed_ball_enable)||
+     !valid_bool(saved.tia.hmove_blank_current)||!valid_bool(saved.riot.underflow)||
+     saved.tia.color_clock<0||saved.tia.color_clock>=Tia::ColorClocksPerLine||
+     saved.tia.scanline<0||saved.tia.scanline>1000000||
+     !std::isfinite(saved.tia.audio_dc_filter)||
+     saved.tia.audio_clock_phase>=38U||saved.tia.audio_sample_phase>=1193182U||
+     saved.riot.prescale==0U||saved.riot.divider==0U) {
+    error="Save state contains invalid hardware state values.";
+    return false;
+  }
+  for(std::size_t i=0;i<2;++i) {
+    if(saved.tia.joystick[i]>31U||saved.joystick[i]>31U||
+       !valid_bool(saved.tia.paddle_fire[i])||!valid_bool(saved.paddle_fire[i])) {
+      error="Save state contains invalid controller state values.";
+      return false;
+    }
+  }
+  Tia& tia=impl_->tia;
+  impl_->cpu=saved.cpu;
+  impl_->ram=saved.ram;
+  tia.reg=saved.tia.reg;
+  tia.collisions=saved.tia.collisions;
+  for(std::size_t i=0;i<2;++i) {
+    tia.joystick[i]=unpack_joystick(saved.tia.joystick[i]);
+    tia.paddle_fire[i]=saved.tia.paddle_fire[i]!=0;
+    tia.audio_state[i]=saved.tia.audio_state[i];
+    tia.audio_divider[i]=saved.tia.audio_divider[i];
+    tia.poly4[i]=saved.tia.poly4[i];
+    tia.poly5[i]=saved.tia.poly5[i];
+    tia.player_x[i]=saved.tia.player_x[i];
+    tia.missile_x[i]=saved.tia.missile_x[i];
+  }
+  tia.paddle_position=saved.tia.paddle_position;
+  tia.paddle_charge_cycles=saved.tia.paddle_charge_cycles;
+  tia.paddle_charging=saved.tia.paddle_charging!=0;
+  tia.audio_clock_phase=saved.tia.audio_clock_phase;
+  tia.audio_sample_phase=saved.tia.audio_sample_phase;
+  tia.audio_dc_filter=saved.tia.audio_dc_filter;
+  tia.ball_x=saved.tia.ball_x;
+  tia.color_clock=saved.tia.color_clock;
+  tia.scanline=saved.tia.scanline;
+  tia.frames=saved.tia.frames;
+  tia.vsync_seen=saved.tia.vsync_seen!=0;
+  tia.wsync_pending=saved.tia.wsync_pending!=0;
+  tia.delayed_player_graphics=saved.tia.delayed_player_graphics;
+  tia.delayed_ball_enable=saved.tia.delayed_ball_enable!=0;
+  tia.hmove_blank_current=saved.tia.hmove_blank_current!=0;
+  tia.audio_samples.clear();
+  std::memcpy(tia.pixels.data(),bytes.data()+sizeof(saved),pixel_count*sizeof(std::uint32_t));
+  Riot& riot=impl_->riot;
+  riot.ram=saved.riot.ram;
+  riot.swcha=saved.riot.swcha; riot.swchb=saved.riot.swchb;
+  riot.swcha_input=saved.riot.swcha_input; riot.swchb_input=saved.riot.swchb_input;
+  riot.swacnt=saved.riot.swacnt; riot.swbcnt=saved.riot.swbcnt;
+  riot.timer=saved.riot.timer; riot.prescale=saved.riot.prescale;
+  riot.divider=saved.riot.divider; riot.underflow=saved.riot.underflow!=0;
+  for(std::size_t i=0;i<2;++i) {
+    impl_->joystick[i]=unpack_joystick(saved.joystick[i]);
+    impl_->paddle_fire[i]=saved.paddle_fire[i]!=0;
+  }
+  impl_->paddle_position=saved.paddle_position;
+  impl_->switches=saved.switches;
+  impl_->instruction_start=saved.instruction_start;
+  impl_->elapsed_cycles=saved.elapsed_cycles;
+  impl_->input_diagnostics=saved.input_diagnostics;
+  impl_->error.clear();
+  error.clear();
+  return true;
 }
 
 bool AtariMachine::save_frame_ppm(const std::string& path,std::string& error) const {
