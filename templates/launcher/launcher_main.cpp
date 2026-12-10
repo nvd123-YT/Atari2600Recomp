@@ -193,6 +193,7 @@ struct AppState {
   std::array<bool,2> previous_fire_state{};
   std::string replay_status;
   std::string screenshot_status;
+  std::string video_status;
   std::uint64_t total_frames{};
   std::uint64_t stats_window_frames{};
   std::uint64_t stats_window_started_ns{};
@@ -1132,6 +1133,59 @@ recomp::InputState make_input(AppState& state) {
   return input;
 }
 
+bool apply_fullscreen_resolution(SDL_Window* window,int resolution_mode,
+                                 std::string& status) {
+  const auto safe_mode=std::clamp(resolution_mode,0,
+      static_cast<int>(kResolutionPresets.size()-1));
+  if(safe_mode==0) {
+    const bool ok=SDL_SetWindowFullscreenMode(window,nullptr);
+    status=ok?"Fullscreen uses the active desktop display mode."
+             :"Could not select the desktop fullscreen mode: "+std::string(SDL_GetError());
+    return ok;
+  }
+  const auto& requested=kResolutionPresets[static_cast<std::size_t>(safe_mode)];
+  const SDL_DisplayID display=SDL_GetDisplayForWindow(window);
+  if(display==0) {
+    status="Could not identify the display for the requested fullscreen resolution.";
+    return false;
+  }
+  int mode_count=0;
+  SDL_DisplayMode** modes=SDL_GetFullscreenDisplayModes(display,&mode_count);
+  if(!modes) {
+    status="Could not enumerate fullscreen display modes: "+std::string(SDL_GetError());
+    return false;
+  }
+  const SDL_DisplayMode* best=nullptr;
+  float best_refresh=-1.0F;
+  for(int i=0;i<mode_count&&modes[i];++i) {
+    const auto* mode=modes[i];
+    const float density=(std::isfinite(mode->pixel_density)&&mode->pixel_density>0.0F)
+        ?mode->pixel_density:1.0F;
+    const int physical_width=static_cast<int>(std::lround(mode->w*density));
+    const int physical_height=static_cast<int>(std::lround(mode->h*density));
+    if(physical_width!=requested.width||physical_height!=requested.height) continue;
+    if(!best||mode->refresh_rate>best_refresh) {
+      best=mode;
+      best_refresh=mode->refresh_rate;
+    }
+  }
+  bool applied=false;
+  if(best) applied=SDL_SetWindowFullscreenMode(window,best);
+  if(applied) {
+    status="Fullscreen mode selected: "+std::to_string(requested.width)+" x "+
+        std::to_string(requested.height);
+    if(best_refresh>0.0F) status+=" @ "+std::to_string(static_cast<int>(std::lround(best_refresh)))+" Hz";
+  } else if(!best) {
+    status="This display does not offer "+std::to_string(requested.width)+" x "+
+        std::to_string(requested.height)+" fullscreen; using its active desktop mode.";
+  } else {
+    status="Could not apply the requested fullscreen mode: "+std::string(SDL_GetError())+
+        ". Using the active desktop mode.";
+  }
+  SDL_free(modes);
+  return applied;
+}
+
 void apply_display_scaling(SDL_Window* window,SDL_Renderer* renderer,
                            const ImGuiStyle& base_style,float base_font_scale) {
   int window_width=0,window_height=0,pixel_width=0,pixel_height=0;
@@ -1418,13 +1472,22 @@ void draw_options(AppState& state) {
           "2560 x 1440 (QHD)\0"
           "3840 x 2160 (4K UHD)\0"
           "7680 x 4320 (8K UHD)\0";
-      if(ImGui::Combo("Window resolution",&state.settings.resolution_mode,resolution_items)) {
+      if(ImGui::Combo("Output resolution",&state.settings.resolution_mode,resolution_items)) {
         const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
-        if(!state.settings.fullscreen&&preset.width>0&&preset.height>0)
+        if(state.settings.fullscreen) {
+          (void)apply_fullscreen_resolution(state.window,state.settings.resolution_mode,state.video_status);
+          (void)SDL_SyncWindow(state.window);
+        } else if(preset.width>0&&preset.height>0) {
           SDL_SetWindowSize(state.window,preset.width,preset.height);
+          state.video_status="Windowed output set to "+std::to_string(preset.width)+" x "+
+              std::to_string(preset.height)+".";
+        } else {
+          state.video_status="Window size is user-resizable.";
+        }
         save_settings(state);
       }
-      ImGui::TextDisabled("Windowed presets go from 320 x 240 to 8K UHD. Fullscreen uses the active display mode.");
+      ImGui::TextDisabled("Windowed presets go from 320 x 240 to 8K UHD. Fullscreen requests the exact monitor mode when available.");
+      if(!state.video_status.empty()) ImGui::TextWrapped("%s",state.video_status.c_str());
       if(ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) save_settings(state);
       if(ImGui::Combo("Pixel upscale factor",&state.settings.upscale_mode,kUpscaleLabels)) {
         state.settings.integer_scale=true;
@@ -1461,10 +1524,15 @@ void draw_options(AppState& state) {
         save_settings(state);
       }
       if(ImGui::Checkbox("Fullscreen",&state.settings.fullscreen)) {
-        SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
-        if(!state.settings.fullscreen&&state.settings.resolution_mode>0) {
-          const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
-          SDL_SetWindowSize(state.window,preset.width,preset.height);
+        if(state.settings.fullscreen) {
+          (void)apply_fullscreen_resolution(state.window,state.settings.resolution_mode,state.video_status);
+          SDL_SetWindowFullscreen(state.window,true);
+        } else {
+          SDL_SetWindowFullscreen(state.window,false);
+          if(state.settings.resolution_mode>0) {
+            const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
+            SDL_SetWindowSize(state.window,preset.width,preset.height);
+          }
         }
         save_settings(state);
       }
@@ -2053,8 +2121,13 @@ int main(int argc,char** argv) {
     const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
     SDL_SetWindowSize(window,preset.width,preset.height);
     apply_display_scaling(window,renderer,base_style,base_font_scale);
+    state.video_status="Windowed output set to "+std::to_string(preset.width)+" x "+
+        std::to_string(preset.height)+".";
   }
-  if (state.settings.fullscreen) SDL_SetWindowFullscreen(window,true);
+  if (state.settings.fullscreen) {
+    (void)apply_fullscreen_resolution(window,state.settings.resolution_mode,state.video_status);
+    SDL_SetWindowFullscreen(window,true);
+  }
   if (state.settings.always_on_top) SDL_SetWindowAlwaysOnTop(window,true);
   append_session_log(state,"Launcher started.");
   const auto open_controller=[&state]() {
