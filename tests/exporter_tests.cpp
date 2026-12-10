@@ -80,6 +80,10 @@ int main() {
     assert(contents.find("kResolutionPresets")!=std::string::npos);
     assert(contents.find("kUpscaleFactors")!=std::string::npos);
     assert(contents.find("SDL_SetWindowSize")!=std::string::npos);
+    assert(contents.find("SDL_GetFullscreenDisplayModes")!=std::string::npos);
+    assert(contents.find("SDL_SetWindowFullscreenMode")!=std::string::npos);
+    assert(contents.find("pixel_density")!=std::string::npos);
+    assert(contents.find("This display does not offer")!=std::string::npos);
     assert(contents.find("save_auto_state")!=std::string::npos);
     assert(contents.find("append_session_log")!=std::string::npos);
     assert(contents.find("draw_input_overlay")!=std::string::npos);
