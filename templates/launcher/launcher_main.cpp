@@ -102,13 +102,6 @@ constexpr const char* kUpscaleLabels=
     "16x\0"
     "20x\0";
 
-int resolution_index_for_size(int width,int height) {
-  for(std::size_t i=1;i<kResolutionPresets.size();++i)
-    if(kResolutionPresets[i].width==width&&kResolutionPresets[i].height==height)
-      return static_cast<int>(i);
-  return 0;
-}
-
 struct Settings {
   bool integer_scale{true};
   bool linear_filter{false};
@@ -1469,6 +1462,10 @@ void draw_options(AppState& state) {
       }
       if(ImGui::Checkbox("Fullscreen",&state.settings.fullscreen)) {
         SDL_SetWindowFullscreen(state.window,state.settings.fullscreen);
+        if(!state.settings.fullscreen&&state.settings.resolution_mode>0) {
+          const auto& preset=kResolutionPresets[static_cast<std::size_t>(state.settings.resolution_mode)];
+          SDL_SetWindowSize(state.window,preset.width,preset.height);
+        }
         save_settings(state);
       }
       ImGui::TextDisabled("Optional post-processing and output upscaling are applied by the launcher; the generated game framebuffer remains unchanged.");
@@ -2080,7 +2077,8 @@ int main(int argc,char** argv) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       ImGui_ImplSDL3_ProcessEvent(&event);
-      if(event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
+      if(event.type==SDL_EVENT_WINDOW_RESIZED||
+         event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
          event.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
         apply_display_scaling(window,renderer,base_style,base_font_scale);
       if (event.type==SDL_EVENT_QUIT) state.running=false;
