@@ -1146,13 +1146,16 @@ bool apply_fullscreen_resolution(SDL_Window* window,int resolution_mode,
   const auto& requested=kResolutionPresets[static_cast<std::size_t>(safe_mode)];
   const SDL_DisplayID display=SDL_GetDisplayForWindow(window);
   if(display==0) {
-    status="Could not identify the display for the requested fullscreen resolution.";
+    (void)SDL_SetWindowFullscreenMode(window,nullptr);
+    status="Could not identify the display for the requested fullscreen resolution; using the active desktop mode.";
     return false;
   }
   int mode_count=0;
   SDL_DisplayMode** modes=SDL_GetFullscreenDisplayModes(display,&mode_count);
   if(!modes) {
-    status="Could not enumerate fullscreen display modes: "+std::string(SDL_GetError());
+    (void)SDL_SetWindowFullscreenMode(window,nullptr);
+    status="Could not enumerate fullscreen display modes: "+std::string(SDL_GetError())+
+        ". Using the active desktop mode.";
     return false;
   }
   const SDL_DisplayMode* best=nullptr;
@@ -1176,9 +1179,11 @@ bool apply_fullscreen_resolution(SDL_Window* window,int resolution_mode,
         std::to_string(requested.height);
     if(best_refresh>0.0F) status+=" @ "+std::to_string(static_cast<int>(std::lround(best_refresh)))+" Hz";
   } else if(!best) {
+    (void)SDL_SetWindowFullscreenMode(window,nullptr);
     status="This display does not offer "+std::to_string(requested.width)+" x "+
         std::to_string(requested.height)+" fullscreen; using its active desktop mode.";
   } else {
+    (void)SDL_SetWindowFullscreenMode(window,nullptr);
     status="Could not apply the requested fullscreen mode: "+std::string(SDL_GetError())+
         ". Using the active desktop mode.";
   }
