@@ -969,6 +969,123 @@ int main() {
   constexpr Uint64 base_frame_period=1000000000ULL/60ULL;
   state.last_playtime_tick_ns=next_frame;
   while (state.running) {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      ImGui_ImplSDL3_ProcessEvent(&event);
+      if(event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
+         event.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
+        apply_display_scaling(window,renderer,base_style,base_font_scale);
+      if (event.type==SDL_EVENT_QUIT) state.running=false;
+      if (event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+        if (state.capture_key>=0) {
+          state.settings.keys[static_cast<std::size_t>(state.capture_key)]=event.key.scancode;
+          state.capture_key=-1;
+          state.key_down.fill(false);
+          state.action_pressed_latch.fill(false);
+          save_settings(state);
+        } else {
+          if(event.key.key==SDLK_ESCAPE) {
+            state.options_open=!state.options_open;
+            state.paused=state.options_open;
+            if(!state.options_open) state.game_started=true;
+            state.action_pressed_latch.fill(false);
+            if(state.options_open) state.pending_select_pulse=false;
+          }
+          if(event.key.key==SDLK_TAB&&!state.options_open) {
+            state.pending_select_pulse=true;
+          }
+          if (event.key.key==SDLK_F2) restart_game(state);
+          if(event.key.key==SDLK_F3) state.settings.show_performance=!state.settings.show_performance;
+          if(event.key.key==SDLK_F5) {
+            if(state.recording) {
+              state.recording=false;
+              save_input_replay(state);
+            } else start_input_recording(state);
+          }
+          if(event.key.key==SDLK_F6) start_input_playback(state);
+          if(event.key.key==SDLK_F12) capture_screenshot(state);
+          if (event.key.key==SDLK_F11) {
+            state.settings.fullscreen=!state.settings.fullscreen;
+            SDL_SetWindowFullscreen(window,state.settings.fullscreen);
+            save_settings(state);
+          }
+        }
+      }
+      if (event.type==SDL_EVENT_KEY_UP || event.type==SDL_EVENT_KEY_DOWN) {
+        if (state.capture_key<0) {
+          const bool pressed=event.type==SDL_EVENT_KEY_DOWN;
+          for (std::size_t i=0;i<kActionCount;++i) {
+            if (state.settings.keys[i]!=event.key.scancode) continue;
+            state.key_down[i]=pressed;
+            if (pressed&&!state.paused&&!state.options_open)
+              state.action_pressed_latch[i]=true;
+          }
+        }
+      }
+      if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
+        state.key_down.fill(false);
+        state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+        if(state.settings.pause_on_focus_loss&&!state.paused) {
+          state.paused=true;
+          state.last_playtime_tick_ns=SDL_GetTicksNS();
+        }
+      }
+      if(event.type==SDL_EVENT_GAMEPAD_ADDED) {
+        if(!state.gamepad) {
+          SDL_Gamepad* opened=SDL_OpenGamepad(event.gdevice.which);
+          if(opened) {
+            if(state.joystick) { SDL_CloseJoystick(state.joystick); state.joystick=nullptr; }
+            state.gamepad=opened;
+          }
+        }
+      } else if(event.type==SDL_EVENT_GAMEPAD_REMOVED&&state.gamepad&&
+                SDL_GetGamepadID(state.gamepad)==event.gdevice.which) {
+        SDL_CloseGamepad(state.gamepad);
+        state.gamepad=nullptr;
+        state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+        open_controller();
+      } else if(event.type==SDL_EVENT_JOYSTICK_ADDED) {
+        open_controller();
+      } else if(event.type==SDL_EVENT_JOYSTICK_REMOVED&&state.joystick&&
+                SDL_GetJoystickID(state.joystick)==event.jdevice.which) {
+        SDL_CloseJoystick(state.joystick);
+        state.joystick=nullptr;
+        open_controller();
+      } else if(event.type==SDL_EVENT_JOYSTICK_BUTTON_DOWN&&state.joystick&&
+                event.jbutton.which==SDL_GetJoystickID(state.joystick)) {
+        if(state.capture_joystick_button>=0) {
+          state.settings.joystick_buttons[static_cast<std::size_t>(state.capture_joystick_button)]=
+            static_cast<int>(event.jbutton.button);
+          state.capture_joystick_button=-1;
+          save_settings(state);
+        } else if(!state.paused&&!state.options_open) {
+          for(std::size_t i=0;i<state.settings.joystick_buttons.size();++i)
+            if(state.settings.joystick_buttons[i]==static_cast<int>(event.jbutton.button))
+              state.action_pressed_latch[i]=true;
+        }
+      } else if ((event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                  event.type==SDL_EVENT_GAMEPAD_BUTTON_UP) && state.gamepad &&
+                 event.gbutton.which==SDL_GetGamepadID(state.gamepad)) {
+        const bool pressed=event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        const auto button=static_cast<SDL_GamepadButton>(event.gbutton.button);
+        if (pressed && state.capture_button>=0) {
+          state.settings.buttons[static_cast<std::size_t>(state.capture_button)]=button;
+          state.capture_button=-1;
+          state.button_down.fill(false);
+          save_settings(state);
+        } else {
+          for (std::size_t i=0;i<state.settings.buttons.size();++i) {
+            if(state.settings.buttons[i]!=button) continue;
+            state.button_down[i]=pressed;
+            if(pressed&&!state.paused&&!state.options_open)
+              state.action_pressed_latch[i]=true;
+          }
+        }
+      }
+    }
+
     const Uint64 now=SDL_GetTicksNS();
     if (!state.paused) {
       const auto interval=static_cast<Uint64>(
