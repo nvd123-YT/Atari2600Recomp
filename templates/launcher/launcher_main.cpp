@@ -1023,7 +1023,7 @@ void draw_options(AppState& state) {
         save_settings(state);
       }
       if(ImGui::Checkbox("Scanline overlay",&state.settings.scanlines)) save_settings(state);
-      if(ImGui::SliderFloat("Scanline strength",&state.settings.scanline_strength,0.0F,1.0F,"%.0f%%"))
+      if(ImGui::SliderFloat("Scanline strength",&state.settings.scanline_strength,0.0F,1.0F,"%.2f"))
         state.processed_frame_stamp=~std::uint64_t{0};
       if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
       if(ImGui::SliderFloat("Brightness",&state.settings.brightness,0.25F,2.0F,"%.2f"))

@@ -923,7 +923,8 @@ bool AtariMachine::load_state(std::span<const std::uint8_t> bytes,std::string& e
      !valid_bool(saved.tia.wsync_pending)||!valid_bool(saved.tia.delayed_ball_enable)||
      !valid_bool(saved.tia.hmove_blank_current)||!valid_bool(saved.riot.underflow)||
      saved.tia.color_clock<0||saved.tia.color_clock>=Tia::ColorClocksPerLine||
-     saved.tia.scanline<0||saved.tia.scanline>=Tia::Height||
+     saved.tia.scanline<0||saved.tia.scanline>1000000||
+     !std::isfinite(saved.tia.audio_dc_filter)||
      saved.tia.audio_clock_phase>=38U||saved.tia.audio_sample_phase>=1193182U||
      saved.riot.prescale==0U||saved.riot.divider==0U) {
     error="Save state contains invalid hardware state values.";
