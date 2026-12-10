@@ -49,6 +49,8 @@ Every newly exported game includes the standalone launcher features below:
 - **Session logs:** per-game `logs/game.log` records launcher startup/shutdown, ROM validation, resets, saves, screenshots, and auto-resume activity for troubleshooting.
 - **RecompLauncher integration:** every new export includes a `recomplauncher.json` profile with exact-ROM setup, data-folder isolation, save/log/screenshot actions, and configurable startup options for scaling, filtering, speed, palette, volume, CRT effects, deadzone, rewind, turbo, phosphor, diagnostics, and auto-resume.
 - **Per-game releases:** each export contains its own GitHub Actions release workflow, with automatic v1.0 then minor version increments, Linux AppImage/tarball, Apple Silicon macOS DMG/ZIP, Windows x64 EXE/ZIP, tests, and SHA-256 checksums.
+- **Output resolution and upscaling:** windowed presets start at 320 x 240 and reach 4K UHD (3840 x 2160) and 8K UHD (7680 x 4320). Automatic fit chooses the largest integer multiplier that fits; fixed nearest-neighbour modes range from 1x to 20x. Smooth filtering remains optional. Large windows require an appropriately capable display/GPU.
+- **Widescreen dashboard:** on 16:9 displays, reserve the right-hand quarter for a live controller/session dashboard while keeping the game image at its corrected 4:3 aspect ratio; no horizontal stretching.
 
 All of these are launcher/runtime capabilities shared by newly exported projects. Save states restore the machine snapshot (CPU, RIOT/TIA state, RAM, timing, controller/switch state, and framebuffer); they do not depend on replaying a recorded input file.
 
