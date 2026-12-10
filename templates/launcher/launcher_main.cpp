@@ -291,7 +291,7 @@ void load_settings(AppState& state) {
   set_default_controls(state.settings);
   state.preferences_file=preferences_path();
   if (!state.preferences_file.empty())
-    state.replay_file=state.preferences_file.parent_path()/"last-session.rpl";
+    state.replay_file=state.preferences_file.parent_path()/"replays"/"last-session.rpl";
   std::ifstream in(state.preferences_file);
   std::string line;
   while (std::getline(in,line)) {
