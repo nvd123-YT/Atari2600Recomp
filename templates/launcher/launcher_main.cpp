@@ -79,6 +79,7 @@ struct Settings {
   bool pause_on_focus_loss{true};
   bool auto_save_resume{true};
   bool show_input_overlay{false};
+  int auto_save_interval_seconds{60};
   float brightness{1.0F};
   float contrast{1.0F};
   float saturation{1.0F};
@@ -150,6 +151,7 @@ struct AppState {
   double measured_game_fps{};
   std::uint64_t playtime_ns{};
   std::uint64_t last_playtime_tick_ns{};
+  std::uint64_t last_auto_save_tick_ns{};
   int save_slot{0};
   std::string save_status;
   std::string rewind_status;
@@ -212,6 +214,7 @@ void save_settings(const AppState& state) {
       << "pause_on_focus_loss=" << state.settings.pause_on_focus_loss << '\n'
       << "auto_save_resume=" << state.settings.auto_save_resume << '\n'
       << "show_input_overlay=" << state.settings.show_input_overlay << '\n'
+      << "auto_save_interval_seconds=" << state.settings.auto_save_interval_seconds << '\n'
       << "playtime_seconds=" << state.playtime_ns/1000000000ULL << '\n'
       << "game_file=" << state.rom_path << '\n';
   for (std::size_t i=0;i<state.settings.paddle_inverted.size();++i)
@@ -275,6 +278,8 @@ void load_settings(AppState& state) {
         state.settings.auto_save_resume=std::stoi(value)!=0;
       else if (key=="show_input_overlay")
         state.settings.show_input_overlay=std::stoi(value)!=0;
+      else if (key=="auto_save_interval_seconds")
+        state.settings.auto_save_interval_seconds=std::clamp(std::stoi(value),10,300);
       else if (key=="playtime_seconds") {
         const auto seconds=std::stoull(value);
         state.playtime_ns=std::min<std::uint64_t>(seconds,315360000ULL)*1000000000ULL;
@@ -377,6 +382,8 @@ bool load_rom_path(AppState& state,const std::string& selected_path) {
   save_settings(state);
   if(state.rom_valid&&state.settings.auto_save_resume)
     (void)load_auto_state(state);
+  if(state.rom_valid&&state.last_auto_save_tick_ns==0)
+    state.last_auto_save_tick_ns=SDL_GetTicksNS();
   return state.rom_valid;
 }
 
@@ -620,6 +627,7 @@ bool load_game_state(AppState& state,int slot) {
   state.paused=false;
   state.game_started=true;
   state.last_playtime_tick_ns=SDL_GetTicksNS();
+  state.last_auto_save_tick_ns=state.last_playtime_tick_ns;
   state.save_status="Loaded slot "+std::to_string(slot+1)+".";
   append_session_log(state,state.save_status);
   return true;
@@ -681,6 +689,7 @@ bool save_auto_state(AppState& state) {
     return false;
   }
   state.save_status="Automatically saved the current session.";
+  state.last_auto_save_tick_ns=SDL_GetTicksNS();
   append_session_log(state,state.save_status);
   return true;
 }
@@ -707,6 +716,7 @@ bool load_auto_state(AppState& state) {
   state.paused=true;
   state.game_started=true;
   state.last_playtime_tick_ns=SDL_GetTicksNS();
+  state.last_auto_save_tick_ns=state.last_playtime_tick_ns;
   state.processed_frame_stamp=~std::uint64_t{0};
   state.save_status="Restored the previous session automatically.";
   append_session_log(state,state.save_status);
@@ -863,6 +873,7 @@ void restart_game(AppState& state) {
   state.input_trace=state.game->input_diagnostics();
   state.runtime_error.clear();
   state.last_playtime_tick_ns=SDL_GetTicksNS();
+  state.last_auto_save_tick_ns=state.last_playtime_tick_ns;
   append_session_log(state,"Game reset.");
 }
 
@@ -1382,7 +1393,10 @@ void draw_options(AppState& state) {
         save_settings(state);
       if(ImGui::Checkbox("Auto-save and resume next time",&state.settings.auto_save_resume))
         save_settings(state);
-      ImGui::TextDisabled("Auto-resume is stored separately from your three manual save slots.");
+      if(ImGui::SliderInt("Auto-save interval (seconds)",&state.settings.auto_save_interval_seconds,10,300))
+        state.last_auto_save_tick_ns=SDL_GetTicksNS();
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      ImGui::TextDisabled("Auto-resume is stored separately from your three manual save slots and is periodically refreshed while playing.");
       ImGui::SliderFloat("Game speed",&state.settings.speed_multiplier,
                          0.25F,4.0F,"%.2fx");
       if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
@@ -1552,9 +1566,13 @@ int main(int argc,char** argv) {
   bool fullscreen_override=false,fullscreen_override_set=false;
   bool mute_override=false,mute_override_set=false;
   bool scanlines_override=false,scanlines_override_set=false;
-  bool speed_override_set=false,palette_override_set=false;
+  bool auto_resume_override=false,auto_resume_override_set=false;
+  bool input_overlay_override=false,input_overlay_override_set=false;
+  bool integer_scale_override=false,integer_scale_override_set=false;
+  bool linear_filter_override=false,linear_filter_override_set=false;
+  bool speed_override_set=false,palette_override_set=false,rewind_override_set=false;
   float speed_override=1.0F;
-  int palette_override=0;
+  int palette_override=0,rewind_override=2;
   for(int i=1;i<argc;++i) {
     const std::string argument=argv[i]?argv[i]:"";
     if(argument=="--rom"&&i+1<argc) requested_rom=argv[++i];
@@ -1567,6 +1585,17 @@ int main(int argc,char** argv) {
     else if(argument=="--audio") { mute_override=false; mute_override_set=true; }
     else if(argument=="--scanlines") { scanlines_override=true; scanlines_override_set=true; }
     else if(argument=="--no-scanlines") { scanlines_override=false; scanlines_override_set=true; }
+    else if(argument=="--auto-resume") { auto_resume_override=true; auto_resume_override_set=true; }
+    else if(argument=="--no-auto-resume") { auto_resume_override=false; auto_resume_override_set=true; }
+    else if(argument=="--show-input-overlay") { input_overlay_override=true; input_overlay_override_set=true; }
+    else if(argument=="--hide-input-overlay") { input_overlay_override=false; input_overlay_override_set=true; }
+    else if(argument=="--integer-scale") { integer_scale_override=true; integer_scale_override_set=true; }
+    else if(argument=="--smooth-scale") { integer_scale_override=false; integer_scale_override_set=true; }
+    else if(argument=="--linear-filter") { linear_filter_override=true; linear_filter_override_set=true; }
+    else if(argument=="--nearest-filter") { linear_filter_override=false; linear_filter_override_set=true; }
+    else if(argument.rfind("--rewind-seconds=",0)==0) {
+      try { rewind_override=std::clamp(std::stoi(argument.substr(17)),1,8); rewind_override_set=true; } catch(...) {}
+    }
     else if(argument.rfind("--speed=",0)==0) {
       try {
         const float parsed=std::stof(argument.substr(8));
@@ -1641,6 +1670,11 @@ int main(int argc,char** argv) {
   if(fullscreen_override_set) state.settings.fullscreen=fullscreen_override;
   if(mute_override_set) state.settings.muted=mute_override;
   if(scanlines_override_set) state.settings.scanlines=scanlines_override;
+  if(auto_resume_override_set) state.settings.auto_save_resume=auto_resume_override;
+  if(input_overlay_override_set) state.settings.show_input_overlay=input_overlay_override;
+  if(integer_scale_override_set) state.settings.integer_scale=integer_scale_override;
+  if(linear_filter_override_set) state.settings.linear_filter=linear_filter_override;
+  if(rewind_override_set) state.settings.rewind_seconds=rewind_override;
   if(speed_override_set) state.settings.speed_multiplier=speed_override;
   if(palette_override_set) state.settings.palette_mode=palette_override;
   if(!requested_rom.empty()) (void)load_rom_path(state,requested_rom);
@@ -1808,6 +1842,12 @@ int main(int argc,char** argv) {
 
     process_file_dialog_result(state);
     const Uint64 now=SDL_GetTicksNS();
+    if(!state.paused&&state.settings.auto_save_resume&&state.game&&state.game->is_loaded()) {
+      const auto autosave_interval=static_cast<Uint64>(state.settings.auto_save_interval_seconds)*1000000000ULL;
+      if(state.last_auto_save_tick_ns==0) state.last_auto_save_tick_ns=now;
+      else if(now>=state.last_auto_save_tick_ns&&now-state.last_auto_save_tick_ns>=autosave_interval)
+        (void)save_auto_state(state);
+    }
     if(state.rewind_held&&!state.paused) {
       if(now>=next_frame) {
         if(!rewind_one_frame(state)) {
