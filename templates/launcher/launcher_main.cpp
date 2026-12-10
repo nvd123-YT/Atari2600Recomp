@@ -1571,8 +1571,14 @@ int main(int argc,char** argv) {
   bool integer_scale_override=false,integer_scale_override_set=false;
   bool linear_filter_override=false,linear_filter_override_set=false;
   bool speed_override_set=false,palette_override_set=false,rewind_override_set=false;
-  float speed_override=1.0F;
-  int palette_override=0,rewind_override=2;
+  bool auto_interval_override_set=false,volume_override_set=false,scanline_strength_override_set=false;
+  bool brightness_override_set=false,contrast_override_set=false,saturation_override_set=false;
+  bool deadzone_override_set=false,turbo_override_set=false,phosphor_override_set=false;
+  bool performance_override_set=false;
+  float speed_override=1.0F,volume_override=0.8F,scanline_strength_override=0.28F;
+  float brightness_override=1.0F,contrast_override=1.0F,saturation_override=1.0F,deadzone_override=0.28F;
+  bool turbo_override=false,phosphor_override=false,performance_override=false;
+  int palette_override=0,rewind_override=2,auto_interval_override=60;
   for(int i=1;i<argc;++i) {
     const std::string argument=argv[i]?argv[i]:"";
     if(argument=="--rom"&&i+1<argc) requested_rom=argv[++i];
@@ -1596,6 +1602,33 @@ int main(int argc,char** argv) {
     else if(argument.rfind("--rewind-seconds=",0)==0) {
       try { rewind_override=std::clamp(std::stoi(argument.substr(17)),1,8); rewind_override_set=true; } catch(...) {}
     }
+    else if(argument.rfind("--autosave-interval=",0)==0) {
+      try { auto_interval_override=std::clamp(std::stoi(argument.substr(20)),10,300); auto_interval_override_set=true; } catch(...) {}
+    }
+    else if(argument.rfind("--volume=",0)==0) {
+      try { const float v=std::stof(argument.substr(9)); if(std::isfinite(v)){volume_override=std::clamp(v,0.0F,2.0F);volume_override_set=true;} } catch(...) {}
+    }
+    else if(argument.rfind("--scanline-strength=",0)==0) {
+      try { const float v=std::stof(argument.substr(20)); if(std::isfinite(v)){scanline_strength_override=std::clamp(v,0.0F,1.0F);scanline_strength_override_set=true;} } catch(...) {}
+    }
+    else if(argument.rfind("--brightness=",0)==0) {
+      try { const float v=std::stof(argument.substr(13)); if(std::isfinite(v)){brightness_override=std::clamp(v,0.25F,2.0F);brightness_override_set=true;} } catch(...) {}
+    }
+    else if(argument.rfind("--contrast=",0)==0) {
+      try { const float v=std::stof(argument.substr(11)); if(std::isfinite(v)){contrast_override=std::clamp(v,0.25F,2.0F);contrast_override_set=true;} } catch(...) {}
+    }
+    else if(argument.rfind("--saturation=",0)==0) {
+      try { const float v=std::stof(argument.substr(13)); if(std::isfinite(v)){saturation_override=std::clamp(v,0.0F,2.0F);saturation_override_set=true;} } catch(...) {}
+    }
+    else if(argument.rfind("--deadzone=",0)==0) {
+      try { const float v=std::stof(argument.substr(11)); if(std::isfinite(v)){deadzone_override=std::clamp(v,0.05F,0.75F);deadzone_override_set=true;} } catch(...) {}
+    }
+    else if(argument=="--turbo-fire") { turbo_override=true; turbo_override_set=true; }
+    else if(argument=="--no-turbo-fire") { turbo_override=false; turbo_override_set=true; }
+    else if(argument=="--phosphor") { phosphor_override=true; phosphor_override_set=true; }
+    else if(argument=="--no-phosphor") { phosphor_override=false; phosphor_override_set=true; }
+    else if(argument=="--show-performance") { performance_override=true; performance_override_set=true; }
+    else if(argument=="--hide-performance") { performance_override=false; performance_override_set=true; }
     else if(argument.rfind("--speed=",0)==0) {
       try {
         const float parsed=std::stof(argument.substr(8));
@@ -1675,8 +1708,19 @@ int main(int argc,char** argv) {
   if(integer_scale_override_set) state.settings.integer_scale=integer_scale_override;
   if(linear_filter_override_set) state.settings.linear_filter=linear_filter_override;
   if(rewind_override_set) state.settings.rewind_seconds=rewind_override;
+  if(auto_interval_override_set) state.settings.auto_save_interval_seconds=auto_interval_override;
+  if(volume_override_set) state.settings.volume=volume_override;
+  if(scanline_strength_override_set) state.settings.scanline_strength=scanline_strength_override;
+  if(brightness_override_set) state.settings.brightness=brightness_override;
+  if(contrast_override_set) state.settings.contrast=contrast_override;
+  if(saturation_override_set) state.settings.saturation=saturation_override;
+  if(deadzone_override_set) state.settings.joystick_deadzone=deadzone_override;
+  if(turbo_override_set) state.settings.turbo_fire=turbo_override;
+  if(phosphor_override_set) state.settings.phosphor_persistence=phosphor_override;
+  if(performance_override_set) state.settings.show_performance=performance_override;
   if(speed_override_set) state.settings.speed_multiplier=speed_override;
   if(palette_override_set) state.settings.palette_mode=palette_override;
+  save_settings(state);
   if(!requested_rom.empty()) (void)load_rom_path(state,requested_rom);
   else {
     load_saved_rom(state);
