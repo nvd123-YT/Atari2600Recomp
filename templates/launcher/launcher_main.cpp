@@ -1349,6 +1349,14 @@ int main() {
             } else start_input_recording(state);
           }
           if(event.key.key==SDLK_F6) start_input_playback(state);
+          if(event.key.key==SDLK_F7) save_game_state(state,state.save_slot);
+          if(event.key.key==SDLK_F8) load_game_state(state,state.save_slot);
+          if(event.key.key==SDLK_F9&&!state.options_open&&!state.recording&&!state.replaying) {
+            state.rewind_held=true;
+            state.paused=false;
+            state.game_started=true;
+            next_frame=SDL_GetTicksNS();
+          }
           if(event.key.key==SDLK_F12) capture_screenshot(state);
           if (event.key.key==SDLK_F11) {
             state.settings.fullscreen=!state.settings.fullscreen;
@@ -1357,6 +1365,7 @@ int main() {
           }
         }
       }
+      if(event.type==SDL_EVENT_KEY_UP&&event.key.key==SDLK_F9) state.rewind_held=false;
       if (event.type==SDL_EVENT_KEY_UP || event.type==SDL_EVENT_KEY_DOWN) {
         if (state.capture_key<0) {
           const bool pressed=event.type==SDL_EVENT_KEY_DOWN;
@@ -1372,6 +1381,7 @@ int main() {
         state.key_down.fill(false);
         state.button_down.fill(false);
         state.action_pressed_latch.fill(false);
+        state.rewind_held=false;
         if(state.settings.pause_on_focus_loss&&!state.paused) {
           state.paused=true;
           state.last_playtime_tick_ns=SDL_GetTicksNS();
@@ -1433,7 +1443,15 @@ int main() {
     }
 
     const Uint64 now=SDL_GetTicksNS();
-    if (!state.paused) {
+    if(state.rewind_held&&!state.paused) {
+      if(now>=next_frame) {
+        if(!rewind_one_frame(state)) {
+          state.rewind_held=false;
+          state.paused=true;
+        }
+        next_frame=now+base_frame_period;
+      }
+    } else if (!state.paused) {
       const auto interval=static_cast<Uint64>(
           static_cast<double>(base_frame_period)/state.settings.speed_multiplier);
       unsigned frames_due=0;
