@@ -603,14 +603,24 @@ jobs:
             --latest
           echo "Published $TAG" >> "$GITHUB_STEP_SUMMARY"
 )YAML";
-  const expression = value => "$" + "{{ " + value + " }}";
-  workflow = workflow.split("__GAME__").join(project_name);
-  workflow = workflow.split("__REF__").join(expression("github.ref"));
-  workflow = workflow.split("__VERSION_OUT__").join(expression("steps.version.outputs.version"));
-  workflow = workflow.split("__TAG_OUT__").join(expression("steps.version.outputs.tag"));
-  workflow = workflow.split("__TOKEN__").join(expression("github.token"));
-  workflow = workflow.split("__VERSION_ENV__").join(expression("needs.version.outputs.version"));
-  workflow = workflow.split("__TAG_ENV__").join(expression("needs.version.outputs.tag"));
+  const auto expression = [](const std::string& value) {
+    return std::string("$") + "{{ " + value + " }}";
+  };
+  const auto replace_all = [](std::string& text,const std::string& marker,
+                              const std::string& replacement) {
+    std::size_t position=0;
+    while ((position=text.find(marker,position))!=std::string::npos) {
+      text.replace(position,marker.size(),replacement);
+      position+=replacement.size();
+    }
+  };
+  replace_all(workflow,"__GAME__",project_name);
+  replace_all(workflow,"__REF__",expression("github.ref"));
+  replace_all(workflow,"__VERSION_OUT__",expression("steps.version.outputs.version"));
+  replace_all(workflow,"__TAG_OUT__",expression("steps.version.outputs.tag"));
+  replace_all(workflow,"__TOKEN__",expression("github.token"));
+  replace_all(workflow,"__VERSION_ENV__",expression("needs.version.outputs.version"));
+  replace_all(workflow,"__TAG_ENV__",expression("needs.version.outputs.tag"));
   return workflow;
 }
 } // namespace
