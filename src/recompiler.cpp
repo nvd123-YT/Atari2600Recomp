@@ -593,33 +593,22 @@ std::string RomAnalyzer::disassemble(const Cartridge& cartridge,
   std::ostringstream out;
   out << "Static 6507 disassembly (reachable code only)\n"
       << "ROM SHA-256: " << cartridge.sha256 << "\n"
-      << "Entry point: $" << hex4(analysis.entry_point) << "\n\n";
-  for (const auto& instruction : analysis.instructions) {
-    if(cartridge.bank_count()>1) out << "[B" << static_cast<unsigned>(instruction.bank) << "] ";
-    out << '
+      << "Entry point: $" << hex4(analysis.entry_point) << "\n";
+  if(cartridge.bank_count()>1)
+    out << "Entry bank: " << static_cast<unsigned>(analysis.entry_bank) << "\n";
+  out << "\n";
+  for(const auto& instruction:analysis.instructions) {
+    if(cartridge.bank_count()>1)
+      out << "[B" << static_cast<unsigned>(instruction.bank) << "] ";
+    out << '$' << hex4(instruction.address) << "  "
         << hex2(instruction.opcode) << " ";
-    if (instruction.info.length > 1) out << hex2(instruction.operand_low) << ' ';
+    if(instruction.info.length>1) out << hex2(instruction.operand_low) << ' ';
     else out << "      ";
-    if (instruction.info.length > 2) out << hex2(instruction.operand_high);
+    if(instruction.info.length>2) out << hex2(instruction.operand_high);
     else out << "  ";
     out << "  " << instruction.info.mnemonic;
     const auto operand=format_operand(instruction);
-    if (!operand.empty()) out << ' ' << operand;
-    out << '\n';
-  }
-  return out.str();
-}
-
-} // namespace atari2600
- << hex4(instruction.address) << "  "
-        << hex2(instruction.opcode) << " ";
-    if (instruction.info.length > 1) out << hex2(instruction.operand_low) << ' ';
-    else out << "      ";
-    if (instruction.info.length > 2) out << hex2(instruction.operand_high);
-    else out << "  ";
-    out << "  " << instruction.info.mnemonic;
-    const auto operand=format_operand(instruction);
-    if (!operand.empty()) out << ' ' << operand;
+    if(!operand.empty()) out << ' ' << operand;
     out << '\n';
   }
   return out.str();
