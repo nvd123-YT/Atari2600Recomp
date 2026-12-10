@@ -16,7 +16,7 @@ namespace recomp::session {
 
 inline std::string encode_input_replay(std::span<const InputState> frames) {
   std::ostringstream out;
-  out << "ATARI2600_INPUT_REPLAY 1\n";
+  out << "ATARI2600_INPUT_REPLAY 2\n";
   const auto encode_joystick=[](const JoystickInput& joy) {
     return (joy.up?1:0)|(joy.down?2:0)|(joy.left?4:0)|(joy.right?8:0)|(joy.fire?16:0);
   };
@@ -31,7 +31,9 @@ inline std::string encode_input_replay(std::span<const InputState> frames) {
         << (frame.paddle_fire[1]?1:0) << ' '
         << (frame.reset_pressed?1:0) << ' '
         << (frame.select_pressed?1:0) << ' '
-        << (frame.color_pressed?1:0) << '\n';
+        << (frame.color_pressed?1:0) << ' '
+        << (frame.difficulty_b[0]?1:0) << ' '
+        << (frame.difficulty_b[1]?1:0) << '\n';
   }
   return out.str();
 }
@@ -41,17 +43,20 @@ inline bool decode_input_replay(std::string_view text,
                                 std::string& error) {
   std::istringstream in{std::string(text)};
   std::string header;
-  if (!std::getline(in,header) || header!="ATARI2600_INPUT_REPLAY 1") {
+  if (!std::getline(in,header) ||
+      (header!="ATARI2600_INPUT_REPLAY 1"&&header!="ATARI2600_INPUT_REPLAY 2")) {
     error="Replay file header/version is invalid.";
     return false;
   }
+  const bool version_two=header=="ATARI2600_INPUT_REPLAY 2";
   std::vector<InputState> decoded;
   std::string line;
   while (std::getline(in,line)) {
     if (line.empty()) continue;
-    int j0=0,j1=0,p0=0,p1=0,p2=0,p3=0,pf0=0,pf1=0,reset=0,select=0,color=0;
+    int j0=0,j1=0,p0=0,p1=0,p2=0,p3=0,pf0=0,pf1=0,reset=0,select=0,color=0,diff0=0,diff1=0;
     std::istringstream row(line);
-    if (!(row>>j0>>j1>>p0>>p1>>p2>>p3>>pf0>>pf1>>reset>>select>>color)) {
+    if (!(row>>j0>>j1>>p0>>p1>>p2>>p3>>pf0>>pf1>>reset>>select>>color) ||
+        (version_two&&!(row>>diff0>>diff1))) {
       error="Replay contains a malformed input frame.";
       return false;
     }
@@ -59,7 +64,8 @@ inline bool decode_input_replay(std::string_view text,
     if (row>>extra || j0<0 || j0>31 || j1<0 || j1>31 ||
         p0<0 || p0>255 || p1<0 || p1>255 || p2<0 || p2>255 || p3<0 || p3>255 ||
         pf0<0 || pf0>1 || pf1<0 || pf1>1 || reset<0 || reset>1 ||
-        select<0 || select>1 || color<0 || color>1) {
+        select<0 || select>1 || color<0 || color>1 ||
+        diff0<0 || diff0>1 || diff1<0 || diff1>1) {
       error="Replay contains out-of-range input values.";
       return false;
     }
@@ -76,6 +82,7 @@ inline bool decode_input_replay(std::string_view text,
     frame.reset_pressed=reset!=0;
     frame.select_pressed=select!=0;
     frame.color_pressed=color!=0;
+    frame.difficulty_b={diff0!=0,diff1!=0};
     decoded.push_back(frame);
     if (decoded.size()>1000000U) {
       error="Replay exceeds the one-million-frame safety limit.";

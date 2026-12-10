@@ -227,12 +227,12 @@ The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launche
 - Joystick 1: arrow keys + Space; joystick 2: WASD + F.
 - Keyboard keys and gamepad buttons are remappable in Options (Escape).
 - Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.
-- F2 resets; F3 toggles the performance overlay; F5 starts/stops input recording; F6 replays the last saved input session; F11 toggles fullscreen; F12 captures a BMP screenshot.
+- F2 resets; F3 toggles the performance overlay; F5 starts/stops input recording; F6 replays the last saved input session; F7 quick-saves; F8 loads the selected save slot; hold F9 to rewind; F11 toggles fullscreen; F12 captures a BMP screenshot.
 - Escape opens Options. Configure game speed (0.25x–4x), joystick analog deadzone, paddle-axis inversion, pause-on-focus-loss, and performance diagnostics.
 - The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.
 - Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.
-- The HUD keeps RESET, MODE, PAUSE/RESUME, and SHOT controls available while playing.
-- Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, and playtime.
+- The HUD keeps RESET, MODE, both player difficulty switches, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.
+- Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, save slots, rewind buffer, and playtime. Save states are checksummed and tied to the exported game's ROM identity.
 
 ## Compatibility note
 

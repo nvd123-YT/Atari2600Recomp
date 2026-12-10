@@ -15,6 +15,7 @@ int main() {
   first.paddle_fire={true,false};
   first.reset_pressed=true;
   first.color_pressed=true;
+  first.difficulty_b={true,false};
 
   recomp::InputState second;
   second.joysticks[1].fire=true;
@@ -34,14 +35,22 @@ int main() {
   assert(decoded[0].paddles==first.paddles);
   assert(decoded[0].paddle_fire[0]&&!decoded[0].paddle_fire[1]);
   assert(decoded[0].reset_pressed&&decoded[0].color_pressed);
+  assert(decoded[0].difficulty_b[0]&&!decoded[0].difficulty_b[1]);
   assert(decoded[1].joysticks[1].fire&&decoded[1].select_pressed);
   assert(decoded[1].paddles==second.paddles);
+  assert(!decoded[1].difficulty_b[0]&&!decoded[1].difficulty_b[1]);
 
   decoded.clear();
   assert(!recomp::session::decode_input_replay("BAD HEADER\n",decoded,error));
   assert(!error.empty());
   assert(!recomp::session::decode_input_replay(
       "ATARI2600_INPUT_REPLAY 1\n99 0 0 0 0 0 0 0 0 0 0\n",decoded,error));
+  decoded.clear();
+  assert(recomp::session::decode_input_replay(
+      "ATARI2600_INPUT_REPLAY 1\n0 0 0 0 0 0 0 0 0 0 0\n",decoded,error));
+  assert(!decoded[0].difficulty_b[0]&&!decoded[0].difficulty_b[1]);
+  assert(!recomp::session::decode_input_replay(
+      "ATARI2600_INPUT_REPLAY 2\n0 0 0 0 0 0 0 0 0 0 0 2 0\n",decoded,error));
 
   const auto temp=std::filesystem::temp_directory_path()/"atari2600-session-tools-test";
   std::error_code ec;
