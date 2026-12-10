@@ -38,6 +38,8 @@ int main() {
   input.joysticks[0].fire=true;
   input.paddles={0,64,128,255};
   input.paddle_fire[0]=true;
+  input.difficulty_b={true,false};
+  input.color_pressed=true;
   game->run_frame(input);
   assert(game->last_error().empty());
   assert(game->load_state(saved_state,state_error));
