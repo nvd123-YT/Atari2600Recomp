@@ -4,7 +4,9 @@
 #include <cassert>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -36,6 +38,24 @@ int main() {
   assert(!std::filesystem::exists(result.project_directory/"src/runtime/cpu6507.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomp-manifest.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/"tests/native_startup.cpp"));
+  assert(std::filesystem::is_regular_file(
+      result.project_directory/"include/launcher/session_tools.hpp"));
+  assert(std::filesystem::is_regular_file(
+      result.project_directory/"tests/session_tools_tests.cpp"));
+  {
+    std::ifstream cmake(result.project_directory/"CMakeLists.txt",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(cmake)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("project(Synthetic-Game-Recomp VERSION")!=std::string::npos);
+    assert(contents.find("add_test(NAME session-tools COMMAND session-tools-test)")!=std::string::npos);
+  }
+  {
+    std::ifstream readme(result.project_directory/"README.md",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(readme)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("F5 starts/stops input recording")!=std::string::npos);
+    assert(contents.find("F12 captures a BMP screenshot")!=std::string::npos);
+  }
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/symbols.csv"));
   assert(!std::filesystem::exists(result.project_directory/"game.a26"));
