@@ -2,42 +2,69 @@
 
 ## Implemented compiler outputs
 
-For an analyzed raw 2 KiB or 4 KiB linear cartridge with no statically reachable unsupported opcode, the current native generator emits:
+For a supported raw 2 KiB or 4 KiB linear cartridge whose static analysis covers the reachable documented instructions, the native generator emits:
 
-- \`native_blocks.cpp\`: a PC-addressed dispatcher containing one case for each statically recovered basic block. Each instruction calls a compile-time-specialized C++ implementation.
-- \`native_blocks.hpp\`: the dispatcher declaration.
-- \`native_game_data.cpp\` and \`native_game_data.hpp\`: a C++ byte array of the cartridge image plus size, reset-vector and SHA-256 constants. The generated executable needs those bytes for ROM-addressed data reads, but does not interpret opcodes through an emulator loop.
-- \`native_game_entry.cpp\`: an implementation of the standalone launcher \`recomp::Game\` adapter. It forwards joystick, paddle, console switches, native frame execution, video, audio and errors.
+- native_blocks.cpp: a PC-addressed dispatcher containing a case for each statically recovered basic block. Each instruction calls a compile-time-specialized native C++ implementation.
+- native_blocks.hpp: the dispatcher declaration.
+- native_game_data.cpp and native_game_data.hpp: a C++ byte array for cartridge data plus size, reset-vector, and SHA-256 constants. The generated runtime needs these bytes for ROM-addressed data reads; it does not interpret the opcode stream in an emulator loop.
+- native_game_entry.cpp: the generated standalone-game adapter. It forwards joystick, paddle, console switches, native frame execution, video, audio, and errors.
 
-Run it using:
+Generate only the native code/data files with:
 
-\`\`\`sh
+~~~sh
 atari2600-cli analyze game.a26 --json analysis.json
 atari2600-cli recompile game.a26 --output-dir generated-src
-\`\`\`
+~~~
 
-The command writes these files to the directory supplied by the user. It refuses to generate output when static analysis is incomplete, finds a reachable unsupported opcode, or does not cover all recovered instruction addresses.
+For the complete standalone source project, including its launcher and build system, use:
+
+~~~sh
+atari2600-cli export-project game.a26 --output-dir ./exports
+~~~
+
+The GUI provides the same export through **Export Native Project**. See [Project export](PROJECT_EXPORT.md) and [Building exported games](BUILDING_EXPORTED_GAMES.md).
 
 ## Native runtime semantics
 
-Generated blocks execute the native-specialized instruction functions in \`include/atari2600/native6507.hpp\`. Each helper performs timestamped reads/writes through the runtime bus and updates CPU registers/flags. The game-entry adapter calls \`AtariMachine::run_native_frame\`, which invokes the compiled dispatcher directly. The reference \`Cpu6507::step\` interpreter is not used in the generated game loop.
+Generated blocks execute native-specialized instruction functions from the generated runtime. The game-entry adapter calls the native frame runner, which invokes the compiled dispatcher directly. The reference interpreter's instruction stepper is not used in the generated game loop.
 
-An unknown program counter causes an explicit error. The current build does **not** yet dynamically compile a newly discovered path on demand. Direct calls, branch destinations and statically known basic-block boundaries are emitted; return paths work only when their resulting PC maps to a generated block.
+An unknown program counter causes an explicit error. The current build does not dynamically compile a newly discovered path on demand. Direct branches, known calls, and statically known basic-block boundaries are emitted; a return or indirect target works only when its resulting PC maps to a generated block.
 
-## Current automated acceptance test
+## Exported project contents
 
-CI creates an original synthetic 4 KiB test cartridge, invokes the real CLI \`recompile\` command, builds all five generated files against the launcher API and shared runtime, instantiates \`recomp::create_game()\`, and runs multiple native frames. It checks that video pixels are produced, that the generated game reports no missing native blocks, and that the generated adapter accepts joystick and paddle input.
+The GUI and CLI exporter assemble a standalone source folder containing:
 
-This test exercises the actual emitted source rather than a hand-written copy of the dispatcher.
+- Generated native game blocks, cartridge data, and game-entry adapter.
+- The runtime source/header closure required by the generated game.
+- A small SDL3 desktop launcher and game adapter API.
+- Root CMake build files and pinned SDL3/ImGui dependency declarations.
+- A native startup test.
+- A manifest, analysis report, compatibility report, source map, symbols CSV, and third-party notices.
+- A per-game README with build and launch instructions.
+- A GitHub Actions workflow for building/testing the exported project on Linux, macOS, and Windows.
+
+The export is a source folder, not a prebuilt executable or ZIP archive. Build it from the exported folder using CMake 3.24+, a C++20 toolchain, Git, and internet access for first-time dependency fetching when needed:
+
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+~~~
+
+Run the result with **./build/game-launcher** on Linux, open **build/game-launcher.app** on macOS, or run **build/Release/game-launcher.exe** on Windows with the standard Visual Studio generator.
+
+## Automated acceptance tests
+
+CI creates an original synthetic cartridge, invokes the real CLI generator/exporter, compiles the generated native game and standalone launcher, instantiates the generated game adapter, and runs the startup test. The test checks that native frames execute, video pixels are returned, and joystick/paddle input APIs can be called.
+
+This exercises the actual emitted project rather than a hand-written copy of the dispatcher. It verifies the build/startup path, not the compatibility of a commercial ROM.
 
 ## Still required before real game certification
 
-- Run the generated code for the supplied Oink ROM and resolve any program counters that are not in the statically recovered block set.
-- Add native on-demand block compilation or a statically complete analysis strategy for dynamic/overlapping control flow; do not fall back to interpreter execution.
-- Validate CPU flags, bus timing and hardware side effects against trusted reference tests/traces.
-- Add tested 2 KiB/4 KiB data reads, code-in-RAM detection and any mapper required by the four specific games.
-- Run actual gameplay tests for each user-supplied ROM, including its correct joystick or paddle inputs, video, audio and extended sessions.
-- Copy the complete runtime source/header dependency closure, this launcher and its configuration system into user-owned exported projects.
-- Verify the resulting standalone launcher/package without the main workbench installed.
+- Resolve dynamic, computed, overlapping, or data-dependent control-flow paths that are not covered by static block discovery. Unknown PCs currently fail closed.
+- Validate CPU flags, bus timing, and TIA/RIOT/audio side effects against trusted reference tests and traces.
+- Add tested cartridge mapper support and undocumented instructions as demanded by target ROMs.
+- Validate NTSC/PAL timing, graphics, audio, and exact joystick/paddle behavior for real games.
+- Run repeatable real gameplay tests for each user-supplied ROM, including its expected controller, reset behavior, sustained sessions, video, and audio.
 
-A green synthetic native-project CI test proves the compiler/adapter build path, not commercial-game compatibility.
+A green synthetic native-project CI test proves the compiler/adapter/export build path, not commercial-game compatibility.
