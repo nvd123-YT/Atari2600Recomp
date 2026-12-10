@@ -35,7 +35,7 @@ constexpr SDL_Scancode kDefaultKeys[kActionCount]={
   SDL_SCANCODE_KP_4,SDL_SCANCODE_KP_6,SDL_SCANCODE_KP_8,SDL_SCANCODE_KP_2
 };
 
-constexpr SDL_GamepadButton kDefaultButtons[kActionCount]={
+constexpr SDL_GamepadButton kDefaultButtons[kGamepadActionCount]={
   SDL_GAMEPAD_BUTTON_DPAD_UP,SDL_GAMEPAD_BUTTON_DPAD_DOWN,
   SDL_GAMEPAD_BUTTON_DPAD_LEFT,SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
   SDL_GAMEPAD_BUTTON_SOUTH,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
@@ -596,11 +596,12 @@ int main() {
             state.paused=state.options_open;
             if(!state.options_open) state.game_started=true;
             state.action_pressed_latch.fill(false);
+            if(state.options_open) state.pending_select_pulse=false;
           }
           if(event.key.key==SDLK_TAB&&!state.options_open) {
             state.pending_select_pulse=true;
           }
-          if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; state.options_open=false; state.pending_select_pulse=false; state.action_pressed_latch.fill(false); }
+          if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; state.options_open=false; state.game_started=true; state.pending_select_pulse=false; state.action_pressed_latch.fill(false); }
           if (event.key.key==SDLK_F11) {
             state.settings.fullscreen=!state.settings.fullscreen;
             SDL_SetWindowFullscreen(window,state.settings.fullscreen);
@@ -658,8 +659,9 @@ int main() {
             if(state.settings.joystick_buttons[i]==static_cast<int>(event.jbutton.button))
               state.action_pressed_latch[i]=true;
         }
-      } else if (event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
-                 event.type==SDL_EVENT_GAMEPAD_BUTTON_UP) {
+      } else if ((event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                  event.type==SDL_EVENT_GAMEPAD_BUTTON_UP) && state.gamepad &&
+                 event.gbutton.which==SDL_GetGamepadID(state.gamepad)) {
         const bool pressed=event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         const auto button=static_cast<SDL_GamepadButton>(event.gbutton.button);
         if (pressed && state.capture_button>=0) {
