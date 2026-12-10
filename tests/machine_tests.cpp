@@ -34,6 +34,37 @@ void write_bus(atari2600::CpuBus& bus,std::uint64_t& cycle,
   bus.end_instruction(1);
   ++cycle;
 }
+void test_console_switch_read_diagnostics() {
+  std::vector<std::uint8_t> rom(4096,0xea);
+  const std::uint8_t program[] = {
+      0xad,0x82,0x02,       // LDA SWCHB (active-low console switches)
+      0x4c,0x00,0xf0        // JMP $F000
+  };
+  std::copy(std::begin(program),std::end(program),rom.begin());
+  rom[4092]=0x00;
+  rom[4093]=0xf0;
+  const auto parsed=atari2600::parse_cartridge(std::move(rom),"console-switch-diagnostics");
+  assert(parsed);
+  atari2600::AtariMachine machine;
+  assert(machine.load(parsed.cartridge));
+
+  machine.set_console_switches(0xfe); // Assert Atari RESET (SWCHB bit 0).
+  const auto reset_frame=machine.run_frame();
+  assert(reset_frame.ok&&reset_frame.frame_advanced);
+  const auto reset=machine.input_diagnostics();
+  assert(reset.swchb_reads>0);
+  assert(reset.reset_asserted_reads>0);
+  assert((reset.last_swchb&0x01U)==0U);
+
+  machine.set_console_switches(0xff);
+  const auto released_frame=machine.run_frame();
+  assert(released_frame.ok&&released_frame.frame_advanced);
+  const auto released=machine.input_diagnostics();
+  assert(released.swchb_reads>reset.swchb_reads);
+  assert(released.reset_asserted_reads==reset.reset_asserted_reads);
+  assert((released.last_swchb&0x01U)!=0U);
+}
+
 void test_ntsc_palette_lookup() {
   auto machine=make_test_machine();
   auto& bus=machine.native_cpu_bus();
@@ -222,6 +253,7 @@ int main() {
   assert(slow_colored < 1000);
   assert(fast_paddle.paddle_position(0)==0);
   assert(slow_paddle.paddle_position(0)==255);
+  test_console_switch_read_diagnostics();
   test_ntsc_palette_lookup();
   test_vertical_delay_latch();
   test_hmove_blanks_only_eight_pixels();
