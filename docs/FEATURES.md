@@ -33,6 +33,17 @@ The paddle timing model and hardware behavior remain approximate. Real paddle ha
 - The export can be built into a native host executable with CMake. The per-game README contains build and launch commands; the repository also maintains a [complete exported-game build guide](BUILDING_EXPORTED_GAMES.md).
 - The standalone launcher has display scaling/filtering, scanlines, fullscreen, audio mute/volume, keyboard/controller remapping, four paddle-axis mappings, reset, pause, and frame-step controls.
 
+## Exported-game player features
+
+Every newly exported game includes the standalone launcher features below:
+
+- **Control tools:** keyboard/gamepad remapping, raw joystick support, live two-player joystick/paddle monitor, adjustable analog deadzone, and independent paddle-axis inversion.
+- **Session tools:** pause/resume, single-frame stepping, automatic pause when the game window loses focus, persistent per-game configuration, and cumulative playtime.
+- **Speed and diagnostics:** adjustable 0.25x–4x slow motion/fast-forward, an FPS/frame-count overlay, and live RIOT SWCHA/SWCHB plus RESET/SELECT read counters. Audio is muted away from normal speed to avoid delayed playback.
+- **Capture and replay:** one-key or menu BMP screenshots, plus input recording and replay. Recordings preserve joystick, paddle, fire, RESET, SELECT, and COLOR input per frame and are saved separately for each exported game.
+
+These are launcher/runtime features shared by exported projects. They do not add save states or rewind: those require serializing the emulated machine's full hardware state and are not advertised as available.
+
 The exporter currently produces a folder, not a ZIP or a prebuilt executable. The native runtime stops on an unknown program counter; on-demand native compilation is not yet implemented.
 
 ## Validation and testing
