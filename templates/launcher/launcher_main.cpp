@@ -56,6 +56,7 @@ struct Settings {
   float volume{0.8F};
   std::array<SDL_Scancode,kActionCount> keys{};
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
+  std::array<int,kGamepadActionCount> joystick_buttons{};
   std::array<SDL_GamepadAxis,4> paddle_axes{};
 };
 
@@ -63,15 +64,19 @@ struct AppState {
   std::unique_ptr<recomp::Game> game;
   SDL_Window* window{};
   SDL_Gamepad* gamepad{};
+  SDL_Joystick* joystick{};
   SDL_Texture* texture{};
   std::uint32_t texture_width{};
   std::uint32_t texture_height{};
   Settings settings;
   std::array<bool,kActionCount> key_down{};
+  std::array<bool,kActionCount> action_pressed_latch{};
   std::array<bool,kGamepadActionCount> button_down{};
   std::array<std::uint8_t,4> paddle_values{128,128,128,128};
   int capture_key{-1};
   int capture_button{-1};
+  int capture_joystick_button{-1};
+  bool pending_select_pulse{false};
   bool running{true};
   bool options_open{false};
   bool paused{false};
@@ -91,6 +96,8 @@ std::filesystem::path preferences_path() {
 void set_default_controls(Settings& settings) {
   std::copy(std::begin(kDefaultKeys),std::end(kDefaultKeys),settings.keys.begin());
   std::copy(std::begin(kDefaultButtons),std::end(kDefaultButtons),settings.buttons.begin());
+  settings.joystick_buttons.fill(-1);
+  settings.joystick_buttons[4]=0;
   std::copy(std::begin(kDefaultPaddleAxes),std::end(kDefaultPaddleAxes),settings.paddle_axes.begin());
 }
 
@@ -110,6 +117,8 @@ void save_settings(const AppState& state) {
     out << "key_" << i << '=' << static_cast<int>(state.settings.keys[i]) << '\n';
   for (std::size_t i=0;i<state.settings.buttons.size();++i)
     out << "button_" << i << '=' << static_cast<int>(state.settings.buttons[i]) << '\n';
+  for (std::size_t i=0;i<state.settings.joystick_buttons.size();++i)
+    out << "joystick_button_" << i << '=' << state.settings.joystick_buttons[i] << '\n';
   for (std::size_t i=0;i<state.settings.paddle_axes.size();++i)
     out << "paddle_axis_" << i << '=' << static_cast<int>(state.settings.paddle_axes[i]) << '\n';
 }
@@ -141,6 +150,11 @@ void load_settings(AppState& state) {
         const auto v=std::stoi(value);
         if (i<state.settings.buttons.size() && v>=0 && v<SDL_GAMEPAD_BUTTON_COUNT)
           state.settings.buttons[i]=static_cast<SDL_GamepadButton>(v);
+      } else if (key.rfind("joystick_button_",0)==0) {
+        const auto i=static_cast<std::size_t>(std::stoul(key.substr(16)));
+        const auto v=std::stoi(value);
+        if (i<state.settings.joystick_buttons.size() && v>=-1 && v<256)
+          state.settings.joystick_buttons[i]=v;
       } else if (key.rfind("paddle_axis_",0)==0) {
         const auto i=static_cast<std::size_t>(std::stoul(key.substr(12)));
         const auto v=std::stoi(value);
@@ -197,53 +211,74 @@ std::uint8_t axis_to_paddle(Sint16 value,SDL_GamepadAxis axis) {
       (static_cast<std::uint32_t>(static_cast<int>(value)+32768)*255U)/65535U);
 }
 
-bool action_down(const AppState& state,std::size_t i) {
-  return state.key_down[i] || (i<state.button_down.size() && state.button_down[i]);
+bool action_down(const AppState& state,std::size_t i,const bool* keyboard_state) {
+  const auto scancode=state.settings.keys[i];
+  const bool polled_key=keyboard_state && scancode>SDL_SCANCODE_UNKNOWN &&
+      scancode<SDL_SCANCODE_COUNT && keyboard_state[scancode];
+  const bool keyboard=state.key_down[i]||polled_key||state.action_pressed_latch[i];
+  const bool gamepad=i<state.settings.buttons.size() && state.gamepad &&
+      state.settings.buttons[i]>=0 && state.settings.buttons[i]<SDL_GAMEPAD_BUTTON_COUNT &&
+      (state.button_down[i]||SDL_GetGamepadButton(state.gamepad,state.settings.buttons[i]));
+  const int raw_button=i<state.settings.joystick_buttons.size()?state.settings.joystick_buttons[i]:-1;
+  const bool joystick=state.joystick && raw_button>=0 &&
+      raw_button<SDL_GetNumJoystickButtons(state.joystick) &&
+      SDL_GetJoystickButton(state.joystick,raw_button);
+  return keyboard||gamepad||joystick;
 }
 
 recomp::InputState make_input(AppState& state) {
   recomp::InputState input;
   const auto* keys=SDL_GetKeyboardState(nullptr);
-  for (std::size_t i=0;i<kActionCount;++i) {
-    if (state.settings.keys[i]>=0 && state.settings.keys[i]<SDL_SCANCODE_COUNT)
-      state.key_down[i]=keys[state.settings.keys[i]]!=0;
-  }
-
-  const auto axis=[&state](SDL_GamepadAxis selected) -> Sint16 {
-    return state.gamepad ? SDL_GetGamepadAxis(state.gamepad,selected) : 0;
+  const auto axis=[&state](SDL_GamepadAxis selected)->Sint16 {
+    return state.gamepad?SDL_GetGamepadAxis(state.gamepad,selected):0;
   };
+  const auto raw_axis=[&state](int index)->Sint16 {
+    return state.joystick&&index<SDL_GetNumJoystickAxes(state.joystick)
+        ?SDL_GetJoystickAxis(state.joystick,index):0;
+  };
+  Uint8 raw_hat=0;
+  if(state.joystick&&SDL_GetNumJoystickHats(state.joystick)>0)
+    raw_hat=SDL_GetJoystickHat(state.joystick,0);
+  const bool raw_up=(raw_hat&SDL_HAT_UP)!=0||axis_negative(raw_axis(1));
+  const bool raw_down=(raw_hat&SDL_HAT_DOWN)!=0||axis_positive(raw_axis(1));
+  const bool raw_left=(raw_hat&SDL_HAT_LEFT)!=0||axis_negative(raw_axis(0));
+  const bool raw_right=(raw_hat&SDL_HAT_RIGHT)!=0||axis_positive(raw_axis(0));
   auto& p0=input.joysticks[0];
   auto& p1=input.joysticks[1];
-  p0={action_down(state,0) || axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTY)),
-      action_down(state,1) || axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTY)),
-      action_down(state,2) || axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTX)),
-      action_down(state,3) || axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTX)),
-      action_down(state,4)};
-  p1={action_down(state,5) || axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
-      action_down(state,6) || axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
-      action_down(state,7) || axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTX)),
-      action_down(state,8) || axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTX)),
-      action_down(state,9)};
-
-  if (state.gamepad) {
-    for (std::size_t i=0;i<state.settings.paddle_axes.size();++i) {
+  p0={action_down(state,0,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTY))||raw_up,
+      action_down(state,1,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTY))||raw_down,
+      action_down(state,2,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTX))||raw_left,
+      action_down(state,3,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTX))||raw_right,
+      action_down(state,4,keys)};
+  p1={action_down(state,5,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
+      action_down(state,6,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
+      action_down(state,7,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTX)),
+      action_down(state,8,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTX)),
+      action_down(state,9,keys)};
+  if(state.gamepad) {
+    for(std::size_t i=0;i<state.settings.paddle_axes.size();++i) {
       const auto selected=state.settings.paddle_axes[i];
       state.paddle_values[i]=axis_to_paddle(axis(selected),selected);
     }
+  } else if(state.joystick) {
+    for(int i=0;i<SDL_GetNumJoystickAxes(state.joystick)&&i<4;++i) {
+      const auto value=SDL_GetJoystickAxis(state.joystick,i);
+      state.paddle_values[static_cast<std::size_t>(i)]=static_cast<std::uint8_t>(
+        (static_cast<std::uint32_t>(static_cast<int>(value)+32768)*255U)/65535U);
+    }
   }
-  for (std::size_t i=0;i<4;++i) {
-    const auto decrease=10U+i*2U;
-    const auto increase=decrease+1U;
-    if (state.key_down[decrease] && !state.key_down[increase] && state.paddle_values[i]>0)
+  for(std::size_t i=0;i<4;++i) {
+    const auto decrease=10U+i*2U,increase=decrease+1U;
+    if(action_down(state,decrease,keys)&&!action_down(state,increase,keys)&&state.paddle_values[i]>0)
       --state.paddle_values[i];
-    if (state.key_down[increase] && !state.key_down[decrease] && state.paddle_values[i]<255)
+    if(action_down(state,increase,keys)&&!action_down(state,decrease,keys)&&state.paddle_values[i]<255)
       ++state.paddle_values[i];
   }
   input.paddles=state.paddle_values;
   input.paddle_fire={p0.fire,p1.fire};
-  input.reset_pressed=keys[SDL_SCANCODE_F2]!=0;
-  input.select_pressed=keys[SDL_SCANCODE_TAB]!=0;
-  input.color_pressed=keys[SDL_SCANCODE_F1]!=0;
+  input.reset_pressed=keys&&keys[SDL_SCANCODE_F2]!=0;
+  input.select_pressed=(keys&&keys[SDL_SCANCODE_TAB]!=0)||state.pending_select_pulse;
+  input.color_pressed=keys&&keys[SDL_SCANCODE_F1]!=0;
   return input;
 }
 
@@ -285,6 +320,7 @@ void draw_options(AppState& state) {
       if (ImGui::Button(label.c_str(),ImVec2(180,0))) {
         state.capture_key=static_cast<int>(i);
         state.capture_button=-1;
+        state.capture_joystick_button=-1;
       }
       ImGui::PopID();
     }
@@ -300,6 +336,7 @@ void draw_options(AppState& state) {
       if (ImGui::Button(label.c_str(),ImVec2(180,0))) {
         state.capture_button=static_cast<int>(i);
         state.capture_key=-1;
+        state.capture_joystick_button=-1;
       }
       ImGui::PopID();
     }
@@ -319,6 +356,24 @@ void draw_options(AppState& state) {
     }
   }
 
+  if (ImGui::CollapsingHeader("Raw joystick remapping")) {
+    for (std::size_t i=0;i<state.settings.joystick_buttons.size();++i) {
+      ImGui::PushID(static_cast<int>(500+i));
+      ImGui::TextUnformatted(kActionNames[i]);
+      ImGui::SameLine(220);
+      const int mapped=state.settings.joystick_buttons[i];
+      const std::string label=state.capture_joystick_button==static_cast<int>(i)
+          ? "Press a button..." : (mapped<0 ? "Unmapped" : "Button "+std::to_string(mapped+1));
+      if (ImGui::Button(label.c_str(),ImVec2(180,0))) {
+        state.capture_joystick_button=static_cast<int>(i);
+        state.capture_key=-1;
+        state.capture_button=-1;
+      }
+      ImGui::PopID();
+    }
+    ImGui::TextDisabled("For controllers without an SDL gamepad mapping.");
+  }
+
   if (ImGui::CollapsingHeader("Game actions")) {
     if (ImGui::Button("Reset game")) { state.game->reset(); state.runtime_error.clear(); state.paused=false; }
     ImGui::SameLine();
@@ -336,6 +391,10 @@ void draw_options(AppState& state) {
     set_default_controls(state.settings);
     state.key_down.fill(false);
     state.button_down.fill(false);
+    state.action_pressed_latch.fill(false);
+    state.capture_key=-1;
+    state.capture_button=-1;
+    state.capture_joystick_button=-1;
     state.paddle_values.fill(128);
     save_settings(state);
   }
@@ -345,7 +404,7 @@ void draw_options(AppState& state) {
 } // namespace
 
 int main() {
-  if (!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)) return 1;
+  if (!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD|SDL_INIT_JOYSTICK)) return 1;
   auto game=recomp::create_game();
   if (!game) {
     SDL_Log("Generated game factory returned no game instance.");
@@ -354,9 +413,10 @@ int main() {
   }
 
   SDL_Window* window=SDL_CreateWindow(
-      GAME_LAUNCHER_PROJECT_NAME,960,720,
+      GAME_LAUNCHER_PROJECT_NAME,960,680,
       SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!window) { SDL_Quit(); return 1; }
+  SDL_SetWindowMinimumSize(window,820,560);
   SDL_Renderer* renderer=SDL_CreateRenderer(window,nullptr);
   if (!renderer) {
     SDL_DestroyWindow(window);
@@ -388,10 +448,18 @@ int main() {
   state.window=window;
   load_settings(state);
   if (state.settings.fullscreen) SDL_SetWindowFullscreen(window,true);
-  int count=0;
-  SDL_JoystickID* ids=SDL_GetGamepads(&count);
-  if (ids && count>0) state.gamepad=SDL_OpenGamepad(ids[0]);
-  SDL_free(ids);
+  const auto open_controller=[&state]() {
+    if(state.gamepad||state.joystick) return;
+    int count=0;
+    SDL_JoystickID* ids=SDL_GetGamepads(&count);
+    if(ids&&count>0) state.gamepad=SDL_OpenGamepad(ids[0]);
+    SDL_free(ids);
+    if(state.gamepad) return;
+    ids=SDL_GetJoysticks(&count);
+    if(ids&&count>0) state.joystick=SDL_OpenJoystick(ids[0]);
+    SDL_free(ids);
+  };
+  open_controller();
 
   Uint64 next_frame=SDL_GetTicksNS();
   constexpr Uint64 frame_period=1000000000ULL/60ULL;
@@ -399,16 +467,24 @@ int main() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       ImGui_ImplSDL3_ProcessEvent(&event);
+      if(event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
+         event.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
+        apply_display_scaling(window,renderer,base_style,base_font_scale);
       if (event.type==SDL_EVENT_QUIT) state.running=false;
       if (event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat) {
         if (state.capture_key>=0) {
           state.settings.keys[static_cast<std::size_t>(state.capture_key)]=event.key.scancode;
           state.capture_key=-1;
           state.key_down.fill(false);
+          state.action_pressed_latch.fill(false);
           save_settings(state);
         } else {
-          if (event.key.key==SDLK_ESCAPE) state.options_open=!state.options_open;
-          if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; }
+          if(event.key.key==SDLK_ESCAPE) {
+            state.options_open=!state.options_open;
+            state.paused=state.options_open;
+            state.action_pressed_latch.fill(false);
+          }
+          if (event.key.key==SDLK_F2) { state.game->reset(); state.runtime_error.clear(); state.paused=false; state.options_open=false; state.pending_select_pulse=false; state.action_pressed_latch.fill(false); }
           if (event.key.key==SDLK_F11) {
             state.settings.fullscreen=!state.settings.fullscreen;
             SDL_SetWindowFullscreen(window,state.settings.fullscreen);
@@ -419,17 +495,53 @@ int main() {
       if (event.type==SDL_EVENT_KEY_UP || event.type==SDL_EVENT_KEY_DOWN) {
         if (state.capture_key<0) {
           const bool pressed=event.type==SDL_EVENT_KEY_DOWN;
-          for (std::size_t i=0;i<kActionCount;++i)
-            if (state.settings.keys[i]==event.key.scancode) state.key_down[i]=pressed;
+          for (std::size_t i=0;i<kActionCount;++i) {
+            if (state.settings.keys[i]!=event.key.scancode) continue;
+            state.key_down[i]=pressed;
+            if (pressed&&!state.paused&&!state.options_open)
+              state.action_pressed_latch[i]=true;
+          }
         }
       }
-      if (event.type==SDL_EVENT_GAMEPAD_ADDED && state.gamepad==nullptr) {
-        state.gamepad=SDL_OpenGamepad(event.gdevice.which);
-      } else if (event.type==SDL_EVENT_GAMEPAD_REMOVED && state.gamepad &&
-                 SDL_GetGamepadID(state.gamepad)==event.gdevice.which) {
+      if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
+        state.key_down.fill(false);
+        state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+      }
+      if(event.type==SDL_EVENT_GAMEPAD_ADDED) {
+        if(!state.gamepad) {
+          SDL_Gamepad* opened=SDL_OpenGamepad(event.gdevice.which);
+          if(opened) {
+            if(state.joystick) { SDL_CloseJoystick(state.joystick); state.joystick=nullptr; }
+            state.gamepad=opened;
+          }
+        }
+      } else if(event.type==SDL_EVENT_GAMEPAD_REMOVED&&state.gamepad&&
+                SDL_GetGamepadID(state.gamepad)==event.gdevice.which) {
         SDL_CloseGamepad(state.gamepad);
         state.gamepad=nullptr;
         state.button_down.fill(false);
+        state.action_pressed_latch.fill(false);
+        open_controller();
+      } else if(event.type==SDL_EVENT_JOYSTICK_ADDED) {
+        open_controller();
+      } else if(event.type==SDL_EVENT_JOYSTICK_REMOVED&&state.joystick&&
+                SDL_GetJoystickID(state.joystick)==event.jdevice.which) {
+        SDL_CloseJoystick(state.joystick);
+        state.joystick=nullptr;
+        open_controller();
+      } else if(event.type==SDL_EVENT_JOYSTICK_BUTTON_DOWN&&state.joystick&&
+                event.jbutton.which==SDL_GetJoystickID(state.joystick)) {
+        if(state.capture_joystick_button>=0) {
+          state.settings.joystick_buttons[static_cast<std::size_t>(state.capture_joystick_button)]=
+            static_cast<int>(event.jbutton.button);
+          state.capture_joystick_button=-1;
+          save_settings(state);
+        } else if(!state.paused&&!state.options_open) {
+          for(std::size_t i=0;i<state.settings.joystick_buttons.size();++i)
+            if(state.settings.joystick_buttons[i]==static_cast<int>(event.jbutton.button))
+              state.action_pressed_latch[i]=true;
+        }
       } else if (event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                  event.type==SDL_EVENT_GAMEPAD_BUTTON_UP) {
         const bool pressed=event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN;
@@ -440,8 +552,12 @@ int main() {
           state.button_down.fill(false);
           save_settings(state);
         } else {
-          for (std::size_t i=0;i<state.settings.buttons.size();++i)
-            if (state.settings.buttons[i]==button) state.button_down[i]=pressed;
+          for (std::size_t i=0;i<state.settings.buttons.size();++i) {
+            if(state.settings.buttons[i]!=button) continue;
+            state.button_down[i]=pressed;
+            if(pressed&&!state.paused&&!state.options_open)
+              state.action_pressed_latch[i]=true;
+          }
         }
       }
     }
@@ -450,6 +566,8 @@ int main() {
     if (!state.paused && now>=next_frame) {
       auto input=make_input(state);
       state.game->run_frame(input);
+      state.action_pressed_latch.fill(false);
+      state.pending_select_pulse=false;
       if (audio) {
         auto samples=state.game->take_audio_samples();
         if (state.settings.muted) std::fill(samples.begin(),samples.end(),0.0F);
@@ -465,6 +583,8 @@ int main() {
     } else if (state.step_requested) {
       const auto input=make_input(state);
       state.game->run_frame(input);
+      state.action_pressed_latch.fill(false);
+      state.pending_select_pulse=false;
       state.step_requested=false;
       if (!state.game->last_error().empty()) {
         state.runtime_error=std::string(state.game->last_error());
@@ -557,6 +677,7 @@ int main() {
 
   save_settings(state);
   if (state.gamepad) SDL_CloseGamepad(state.gamepad);
+  if (state.joystick) SDL_CloseJoystick(state.joystick);
   if (state.texture) SDL_DestroyTexture(state.texture);
   ImGui_ImplSDLRenderer3_Shutdown();
   ImGui_ImplSDL3_Shutdown();
