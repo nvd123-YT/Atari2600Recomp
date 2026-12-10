@@ -227,7 +227,10 @@ The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launche
 - Joystick 1: arrow keys + Space; joystick 2: WASD + F.
 - Keyboard keys and gamepad buttons are remappable in Options (Escape).
 - Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.
-- F2 resets; F11 toggles fullscreen. Options includes display scaling, filtering, scanlines, and audio volume.
+- F2 resets; F3 toggles the performance overlay; F5 starts/stops input recording; F6 replays the last saved input session; F11 toggles fullscreen; F12 captures a BMP screenshot.
+- Escape opens Options. Configure game speed (0.25x–4x), joystick analog deadzone, paddle-axis inversion, pause-on-focus-loss, and performance diagnostics.
+- The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.
+- Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.
 
 ## Compatibility note
 
@@ -374,6 +377,8 @@ ProjectExportResult ProjectExporter::export_project(
     {"templates/launcher/launcher_main.cpp","launcher/launcher_main.cpp"},
     {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},
     {"templates/launcher/tests/native_startup.cpp","tests/native_startup.cpp"},
+    {"templates/launcher/include/launcher/session_tools.hpp","include/launcher/session_tools.hpp"},
+    {"templates/launcher/tests/session_tools_tests.cpp","tests/session_tools_tests.cpp"},
     {"templates/launcher/CMakeLists.txt","CMakeLists.txt"}
   };
   for (const auto& [source,destination] : runtime_files) {
