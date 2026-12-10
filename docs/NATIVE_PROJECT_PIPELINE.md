@@ -6,7 +6,7 @@ For a supported raw 2 KiB or 4 KiB linear cartridge whose static analysis covers
 
 - native_blocks.cpp: a PC-addressed dispatcher containing a case for each statically recovered basic block. Each instruction calls a compile-time-specialized native C++ implementation.
 - native_blocks.hpp: the dispatcher declaration.
-- native_game_data.cpp and native_game_data.hpp: a C++ byte array for cartridge data plus size, reset-vector, and SHA-256 constants. The generated runtime needs these bytes for ROM-addressed data reads; it does not interpret the opcode stream in an emulator loop.
+- native_game_data.cpp and native_game_data.hpp: size, reset-vector, and SHA-256 identity metadata only. The raw ROM is loaded from a user-selected file at launch and validated before the machine is made runnable.
 - native_game_entry.cpp: the generated standalone-game adapter. It forwards joystick, paddle, console switches, native frame execution, video, audio, and errors.
 
 Generate only the native code/data files with:
@@ -34,7 +34,7 @@ An unknown program counter causes an explicit error. The current build does not 
 
 The GUI and CLI exporter assemble a standalone source folder containing:
 
-- Generated native game blocks, cartridge data, and game-entry adapter.
+- Generated native game blocks, ROM identity metadata, and a game-entry adapter that loads the matching user-supplied cartridge.
 - The runtime source/header closure required by the generated game.
 - A small SDL3 desktop launcher and game adapter API.
 - Root CMake build files and pinned SDL3/ImGui dependency declarations.

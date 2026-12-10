@@ -35,10 +35,14 @@ int main() {
   assert(native.source.find("#include \"atari2600/machine.hpp\"\n")!=std::string::npos);
   assert(native.source.find("\\n") == std::string::npos);
   assert(native.header_source.find("execute_native_block")!=std::string::npos);
-  assert(native.game_data_header_source.find("kCartridgeBytes")!=std::string::npos);
-  assert(native.game_data_source.find("0x4E")!=std::string::npos);
+  assert(native.game_data_header_source.find("kCartridgeSha256")!=std::string::npos);
+  assert(native.game_data_header_source.find("kCartridgeBytes")==std::string::npos);
+  assert(native.game_data_source.find("0x4E")==std::string::npos);
+  assert(native.game_data_source.find("no cartridge bytes")!=std::string::npos);
   assert(native.game_entry_source.find("run_native_frame")!=std::string::npos);
   assert(native.game_entry_source.find("run_frame(const recomp::InputState&")!=std::string::npos);
+  assert(native.game_entry_source.find("load_game_file")!=std::string::npos);
+  assert(native.game_entry_source.find("is_loaded() const noexcept")!=std::string::npos);
   assert(native.game_entry_source.find("last_error() const override")!=std::string::npos);
   assert(native.game_entry_source.find("input_diagnostics() const override")!=std::string::npos);
   assert(native.game_entry_source.find("std::string_view last_error() const override")!=std::string::npos);

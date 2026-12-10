@@ -55,10 +55,24 @@ int main() {
                                 std::istreambuf_iterator<char>());
     assert(contents.find("F5 starts/stops input recording")!=std::string::npos);
     assert(contents.find("F12 captures a BMP screenshot")!=std::string::npos);
+    assert(contents.find("ROM file is required at first launch")!=std::string::npos);
   }
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/symbols.csv"));
   assert(!std::filesystem::exists(result.project_directory/"game.a26"));
+  {
+    std::ifstream data(result.project_directory/"src/generated/native_game_data.cpp",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(data)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("0x4E")==std::string::npos);
+    assert(contents.find("no cartridge bytes")!=std::string::npos);
+  }
+  {
+    std::ifstream manifest(result.project_directory/"recomp-manifest.json",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(manifest)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("\"cartridge_data_embedded_as_cpp\": false")!=std::string::npos);
+  }
 
   const auto second=atari2600::ProjectExporter::export_project(
       cartridge.cartridge,analysis,parent,"Synthetic-Game-Recomp");

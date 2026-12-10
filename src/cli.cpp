@@ -139,7 +139,7 @@ int recompile_rom(int argc,char** argv) {
             << "Native blocks: " << compiled.native_block_count << '\n'
             << "Native instructions: " << compiled.native_instruction_count << '\n'
             << "Dynamic exits requiring native dispatch: " << compiled.dynamic_exit_count << '\n'
-            << "Embedded ROM data bytes: " << loaded.cartridge.size() << '\n';
+            << "ROM bytes analysed (not embedded): " << loaded.cartridge.size() << '\n';
   return 0;
 }
 
@@ -164,7 +164,7 @@ int export_project(int argc,char** argv) {
   std::cout << "Native game project generated: " << result.project_directory.string() << '\n'
             << "Files written: " << result.generated_files.size() << '\n'
             << "ROM SHA-256: " << loaded.cartridge.sha256 << '\n'
-            << "The original ROM file was not copied. Cartridge data is embedded as generated C++.\n"
+            << "The original ROM file and its bytes are not included. The generated launcher asks the user to select a matching dump.\n"
             << "Create an empty GitHub repository and push this folder yourself.\n";
   return 0;
 }

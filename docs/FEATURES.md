@@ -28,12 +28,14 @@ The paddle timing model and hardware behavior remain approximate. Real paddle ha
 ## Native code generation and export
 
 - Static reachable-code analysis, disassembly, branch/call discovery, basic-block grouping, dynamic-exit diagnostics, and JSON analysis reports.
-- Native C++ generation for statically discovered blocks, a PC-based native dispatcher, compile-time-specialized instruction calls, embedded cartridge data, and a generated game-entry adapter.
+- Native C++ generation for statically discovered blocks, a PC-based native dispatcher, compile-time-specialized instruction calls, cartridge identity metadata, and a generated game-entry adapter. Raw ROM bytes are not emitted.
 - An exported-project generator shared by GUI and CLI. It writes a standalone source folder containing generated game code, required runtime sources/headers, SDL3 launcher, CMake build files, startup test, compatibility/analysis reports, source map, symbols CSV, notices, manifest, and GitHub Actions build workflow.
 - The export can be built into a native host executable with CMake. The per-game README contains build and launch commands; the repository also maintains a [complete exported-game build guide](BUILDING_EXPORTED_GAMES.md).
 - The standalone launcher has display scaling/filtering, scanlines, fullscreen, audio mute/volume, keyboard/controller remapping, four paddle-axis mappings, reset, pause, and frame-step controls.
 
 ## Exported-game player features
+
+Every newly exported game starts in a ROM setup screen. Users select their own .a26, .bin, or .rom file; exact size, reset vector, and SHA-256 are checked before Start Game is enabled. The raw ROM is not included in the generated project or binary.
 
 Every newly exported game includes the standalone launcher features below:
 
@@ -53,7 +55,7 @@ The exporter currently produces a folder, not a ZIP or a prebuilt executable. Th
 
 The test suite includes cartridge/SHA-256 checks, CPU instruction tests, machine/TIA/RIOT tests, joystick and paddle tests, native generator tests, generated adapter tests, and exported-project build/startup verification using an original synthetic cartridge.
 
-CI builds and tests the workbench on Linux, macOS, and Windows. Synthetic native-project tests verify source generation, compilation, adapter startup, frame execution, video output, and input API use. They do not certify compatibility with commercial games.
+CI builds and tests the workbench on Linux, macOS, and Windows. Synthetic native-project tests verify that no ROM is assumed at startup, mismatched files are rejected, a matching synthetic test ROM can be loaded, and then frame execution, video output, and input APIs work. They do not certify compatibility with commercial games.
 
 ## Current limitations and roadmap
 

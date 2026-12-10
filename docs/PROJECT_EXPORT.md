@@ -10,7 +10,7 @@ The exporter is available from both the GUI and CLI:
 atari2600-cli export-project "game.a26" --output-dir ./exports
 ~~~
 
-The CLI and GUI use the same exporter. The command expects a raw 2 KiB or 4 KiB linear cartridge image and a parent output folder. It creates a game-named child folder, reports its location, and refuses to overwrite an existing destination. The original ROM file is not copied; its read-only bytes are embedded in generated C++ source.
+The CLI and GUI use the same exporter. The command expects a raw 2 KiB or 4 KiB linear cartridge image and a parent output folder. It creates a game-named child folder, reports its location, and refuses to overwrite an existing destination. The original ROM file is not copied or embedded. The manifest and generated metadata record its size, reset vector, and SHA-256. The standalone launcher requires the user to select a matching ROM file before gameplay can start.
 
 ## GUI workflow
 
@@ -79,7 +79,7 @@ The exact number of generated native blocks depends on the ROM. A typical export
       build.yml
 ~~~
 
-The project includes generated native blocks and data, the required runtime source/header files, an SDL3 launcher, game adapter, build definition, startup test, manifest, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a GitHub Actions build workflow.
+The project includes generated native blocks and ROM identity metadata (not ROM bytes), the required runtime source/header files, an SDL3 launcher with a ROM picker and SHA-256 validation, a game adapter, build definition, startup test, manifest, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a GitHub Actions build workflow.
 
 ## Build the exported game into a native executable
 
@@ -127,7 +127,7 @@ The performance overlay reports measured game FPS, total frames, speed, SWCHA/SW
 
 ## Native-code and compatibility limits
 
-The generator emits a PC-addressed dispatcher for statically recovered basic blocks, generated native instruction calls, cartridge data, and a game-entry adapter. The exported native game does not use the workbench's interpreter as its opcode execution loop.
+The generator emits a PC-addressed dispatcher for statically recovered basic blocks, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the user's matching ROM file. The exported native game does not use the workbench's interpreter as its opcode execution loop.
 
 The current generator does not dynamically compile unknown blocks on demand. If runtime execution reaches a program counter with no generated native block, it reports an error and stops rather than falling back to an interpreter. Dynamic or overlapping control flow, undocumented instructions, mapper support, timing fidelity, and per-game hardware behavior remain compatibility limits.
 
@@ -137,4 +137,4 @@ Automated synthetic project tests verify that generated files compile, the adapt
 
 The exported project is a normal source folder. Users can initialize it as a Git repository and push it to a repository they own; the exporter does not sign into GitHub or create repositories.
 
-No original ROM file is copied, but cartridge data is embedded in generated C++. Generated game code/data may still be copyrighted. Users must have distribution rights before publishing the project publicly.
+No original ROM file or raw cartridge bytes are copied into the project. The launcher prompts for the matching user-supplied dump and checks its SHA-256 before gameplay. Generated native game code may still be copyrighted. Users must have distribution rights before publishing the project publicly.

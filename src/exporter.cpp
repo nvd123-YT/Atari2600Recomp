@@ -185,7 +185,7 @@ std::string make_manifest(const Cartridge& cartridge,const RomAnalysis& analysis
       << "    \"dynamic_exit_count\": " << analysis.dynamic_exit_count << ",\n"
       << "    \"unsupported_opcode_count\": " << analysis.unsupported_opcode_count << "\n"
       << "  },\n"
-      << "  \"assets\": {\"raw_rom_included\": false, \"cartridge_data_embedded_as_cpp\": true}\n"
+      << "  \"assets\": {\"raw_rom_included\": false, \"cartridge_data_embedded_as_cpp\": false, \"matching_rom_required\": true}\n"
       << "}\n";
   return out.str();
 }
@@ -222,9 +222,24 @@ cmake --install build --config Release --prefix dist
 
 The installed launcher is dist/bin/game-launcher on Linux, dist/bin/game-launcher.exe on Windows, and dist/game-launcher.app on macOS.
 
-## Controls
+## ROM file required at first launch
 
-- Joystick 1: arrow keys + Space; joystick 2: WASD + F.
+The original ROM file and its raw bytes are not included or embedded. Before starting gameplay, choose your own legally obtained raw .a26, .bin, or .rom dump in the launcher's Game ROM tab. The launcher verifies the exact cartridge size, reset vector, and SHA-256 for this native build. Only the matching ROM revision can run. The selected path is saved in local preferences; the ROM itself is never copied into the project.
+
+Expected ROM SHA-256: )README";
+  out << cartridge.sha256 << "\n\n"
+      << "## Controls\n\n"
+      << "- Joystick 1: arrow keys + Space; joystick 2: WASD + F.\n"
+      << "- Keyboard keys and gamepad buttons are remappable in Options (Escape).\n"
+      << "- Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.\n"
+      << "- F2 resets; F3 toggles the performance overlay; F5 starts/stops input recording; F6 replays the last saved input session; F7 quick-saves; F8 loads the selected save slot; hold F9 to rewind; F11 toggles fullscreen; F12 captures a BMP screenshot.\n"
+      << "- Escape opens Options after a verified ROM is loaded. Configure game speed (0.25x–4x), joystick analog deadzone, paddle-axis inversion, pause-on-focus-loss, and performance diagnostics.\n"
+      << "- The Controls tab has a live joystick/paddle tester. Session recordings and screenshots are stored in this game's local application-data folder.\n"
+      << "- Fast-forward and slow motion automatically mute audio to prevent an audio queue from falling behind game speed.\n"
+      << "- The HUD keeps RESET, MODE, both player difficulty switches, COLOR/B&W, save/load, PAUSE/RESUME, and SHOT controls available while playing. Graphics controls include brightness, contrast, saturation, palette presets, scanline strength, and phosphor persistence.\n"
+      << "- Screenshots are stored in the game's application-data screenshots folder; the last recorded input session is saved as last-session.rpl. Each exported title has its own settings, screenshots, replay, save slots, rewind buffer, and playtime. Save states are checksummed and tied to the exported game's ROM identity.\n\n"
+      << "## Distribution notice\n\n"
+      << "Generated native game code can still be derived from copyrighted games. "
 - Keyboard keys and gamepad buttons are remappable in Options (Escape).
 - Paddles: default keyboard J/L, I/K, keypad 4/6 and 8/2; four gamepad axes are independently mappable.
 - F2 resets; F3 toggles the performance overlay; F5 starts/stops input recording; F6 replays the last saved input session; F7 quick-saves; F8 loads the selected save slot; hold F9 to rewind; F11 toggles fullscreen; F12 captures a BMP screenshot.

@@ -25,7 +25,7 @@ atari2600-cli export-project "game.a26" --output-dir ./exports
 
 The command prints the full path of the generated project folder. Open a terminal in that folder before running the build commands below.
 
-The export is a source folder, not a prebuilt executable or ZIP archive. The original ROM file is not copied. Read-only cartridge bytes are embedded as generated C++ data instead.
+The export is a source folder, not a prebuilt executable or ZIP archive. Neither the original ROM file nor its raw bytes are included. On first launch, open the **Game ROM** tab, choose your own legally obtained .a26, .bin, or .rom file, and wait for the exact size, reset-vector, and SHA-256 checks to pass. Start Game stays disabled until the matching ROM is loaded. The selected file path is saved locally.
 
 ## 3. Configure, compile, and test
 
@@ -83,7 +83,7 @@ Open the macOS app bundle with the open command; run the Linux or Windows execut
 
 ## 6. What is being compiled?
 
-The exported source project includes a PC-addressed native block dispatcher, generated native instruction calls, embedded cartridge-data source, a generated game-entry adapter, the standalone runtime, and the launcher. Its game loop calls the generated native dispatcher; it does not use the workbench's reference interpreter to execute the cartridge opcodes.
+The exported source project includes a PC-addressed native block dispatcher, generated native instruction calls, ROM identity metadata (size, reset vector, and SHA-256), a generated game-entry adapter, the standalone runtime, and a launcher that loads the user's matching ROM file at runtime. Its game loop calls the generated native dispatcher; it does not use the workbench's reference interpreter to execute the cartridge opcodes.
 
 The launcher provides a native window, game presentation, reset and fullscreen controls, keyboard and SDL gamepad input, four paddle input channels, and audio output where supported by the generated runtime. Use Escape to open Options. The default keyboard controls are arrow keys plus Space for joystick 1 and WASD plus F for joystick 2; paddle keyboard controls are J/L, I/K, and the numeric keypad. The Options screen allows remapping.
 
@@ -125,4 +125,4 @@ The exported folder includes a GitHub Actions workflow under .github/workflows/b
 
 ## ROM and distribution rights
 
-The original ROM file is not copied into the project, but its read-only cartridge bytes are included in generated C++ source. That generated source and any other game-derived material may still be protected by copyright. Only distribute an exported project when you have the rights to share all of its generated content.
+The original ROM file and its raw bytes are not copied into the project or generated executable. The user must provide a matching ROM at launch; its SHA-256 is validated before the native game can run. Generated native game code and any other game-derived material may still be protected by copyright. Only distribute an exported project when you have the rights to share all of its generated content.

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -51,6 +52,8 @@ struct VideoFrame {
 class Game {
 public:
   virtual ~Game() = default;
+  virtual bool load_game_file(const std::filesystem::path& path) = 0;
+  [[nodiscard]] virtual bool is_loaded() const noexcept = 0;
   virtual void reset() = 0;
   virtual void run_frame(const InputState& input) = 0;
   [[nodiscard]] virtual VideoFrame video_frame() const = 0;

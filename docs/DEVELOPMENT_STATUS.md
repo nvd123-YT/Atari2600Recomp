@@ -11,9 +11,9 @@ This file describes the current repository implementation. It separates features
 - Joystick and paddle input paths in the reference machine, including RIOT SWCHA, TIA INPT0-INPT5, and synthetic tests for joystick and paddle reads.
 - Documented 6507/NMOS 6502 instruction metadata and a reference interpreter with instruction-relative bus events and cycle counter.
 - Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, dynamic-exit diagnostics, and JSON reports.
-- First native C++ generator: PC-addressed block dispatcher, generated native instruction calls, cartridge data source/header, and game-entry adapter.
+- First native C++ generator: PC-addressed block dispatcher, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the matching user-supplied ROM.
 - Native-only generated frame execution. The generated game dispatches native blocks and fails closed on a missing block; it does not use the reference interpreter as its opcode execution loop.
-- Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources, required runtime sources/headers, standalone launcher, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
+- Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources (no raw ROM bytes), required runtime sources/headers, standalone launcher with a mandatory matching-ROM picker, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
 - Export destination protection: an existing project folder is not overwritten.
 - Exported launcher options for integer scaling, nearest/smooth filtering, brightness/contrast/saturation, palette presets, scanline strength, phosphor persistence, fullscreen, audio mute/volume, keyboard/gamepad remapping, four paddle axes, reset, pause, frame stepping, turbo fire, and per-player difficulty switches.
 - Per-game save states (three disk slots with ROM identity and checksum validation) and in-memory frame rewind with a configurable history window capped at 64 MiB.

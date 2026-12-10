@@ -8,7 +8,7 @@ A cross-platform Atari 2600 recompilation and development suite with separate GU
 
 - Load raw 2 KiB and 4 KiB linear Atari 2600 cartridge images (.a26, .bin, or .rom).
 - Inspect metadata, identify the image with SHA-256, analyze reachable code, disassemble instructions, and produce JSON analysis.
-- Generate a native C++ block dispatcher, cartridge data source, and generated-game adapter.
+- Generate a native C++ block dispatcher and game adapter with cartridge size, reset-vector, and SHA-256 metadata; raw cartridge bytes are not embedded.
 - Export a complete standalone game source folder from either the GUI or CLI.
 - Build the exported project into a native executable for the operating system on which it is compiled.
 
@@ -88,7 +88,7 @@ The GitHub Actions release workflow builds separate GUI and CLI downloads for Li
 
 Oink!, Barnstorming, Pitfall!, and Yars' Revenge are initial test targets, not certified compatible titles. A ROM being recognized, analyzed, compiled, or launched is not proof of stable gameplay. See [game compatibility status](docs/GAME_COMPATIBILITY.md).
 
-No commercial ROM images are distributed by this repository or its releases. The generated cartridge data is embedded in C++ source; generated code and data may still be copyrighted. Users must have the required rights before sharing or publishing an exported project.
+No commercial ROM images or raw cartridge bytes are distributed by this repository, its releases, or newly exported projects. A generated launcher requires the user to select a legally obtained ROM matching the exported build's exact SHA-256 before gameplay is enabled. Generated native game code may still be copyrighted; users must have the required rights before sharing or publishing an exported project.
 
 ## Further documentation
 

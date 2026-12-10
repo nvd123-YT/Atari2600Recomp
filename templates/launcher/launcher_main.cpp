@@ -1,5 +1,6 @@
 #include "launcher/game_api.hpp"
 #include "launcher/session_tools.hpp"
+#include "native_game_data.hpp"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,6 +59,10 @@ constexpr SDL_GamepadAxis kDefaultPaddleAxes[4]={
   SDL_GAMEPAD_AXIS_RIGHTX,SDL_GAMEPAD_AXIS_RIGHTY
 };
 
+constexpr SDL_DialogFileFilter kRomFileFilters[]={
+  {"Atari 2600 ROM files","a26;bin;rom"},{"All files","*"}
+};
+
 struct Settings {
   bool integer_scale{true};
   bool linear_filter{false};
@@ -83,6 +89,13 @@ struct Settings {
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
   std::array<int,kGamepadActionCount> joystick_buttons{};
   std::array<SDL_GamepadAxis,4> paddle_axes{};
+};
+
+struct FileDialogResult {
+  std::mutex mutex;
+  bool ready{false};
+  std::string path;
+  std::string error;
 };
 
 struct AppState {
@@ -114,6 +127,10 @@ struct AppState {
   bool reset_timed_out{false};
   recomp::InputDiagnostics input_trace{};
   std::string runtime_error;
+  bool rom_valid{false};
+  std::string rom_path;
+  std::string rom_status{"No game ROM selected. Choose your legally obtained matching dump to continue."};
+  FileDialogResult dialog_result;
   std::filesystem::path preferences_file;
   std::filesystem::path replay_file;
   std::vector<recomp::InputState> replay_frames;
@@ -182,7 +199,8 @@ void save_settings(const AppState& state) {
       << "joystick_deadzone=" << state.settings.joystick_deadzone << '\n'
       << "show_performance=" << state.settings.show_performance << '\n'
       << "pause_on_focus_loss=" << state.settings.pause_on_focus_loss << '\n'
-      << "playtime_seconds=" << state.playtime_ns/1000000000ULL << '\n';
+      << "playtime_seconds=" << state.playtime_ns/1000000000ULL << '\n'
+      << "game_file=" << state.rom_path << '\n';
   for (std::size_t i=0;i<state.settings.paddle_inverted.size();++i)
     out << "paddle_inverted_" << i << '=' << state.settings.paddle_inverted[i] << '\n';
   for (std::size_t i=0;i<state.settings.keys.size();++i)
@@ -243,6 +261,8 @@ void load_settings(AppState& state) {
       else if (key=="playtime_seconds") {
         const auto seconds=std::stoull(value);
         state.playtime_ns=std::min<std::uint64_t>(seconds,315360000ULL)*1000000000ULL;
+      } else if (key=="game_file") {
+        state.rom_path=value;
       } else if (key.rfind("paddle_inverted_",0)==0) {
         const auto i=static_cast<std::size_t>(std::stoul(key.substr(16)));
         if (i<state.settings.paddle_inverted.size())
@@ -273,6 +293,78 @@ void load_settings(AppState& state) {
       // Invalid preference values leave the default in place.
     }
   }
+}
+
+
+void SDLCALL rom_file_selected(void* userdata,const char* const* filelist,int) {
+  auto* result=static_cast<FileDialogResult*>(userdata);
+  if(!result) return;
+  std::lock_guard lock(result->mutex);
+  if(!filelist) {
+    result->error=SDL_GetError();
+    result->path.clear();
+  } else if(filelist[0]) {
+    result->path=filelist[0];
+    result->error.clear();
+  } else {
+    result->path.clear();
+    result->error.clear();
+  }
+  result->ready=true;
+}
+
+void request_rom_file(AppState& state) {
+  SDL_ShowOpenFileDialog(&rom_file_selected,&state.dialog_result,state.window,
+      kRomFileFilters,static_cast<int>(std::size(kRomFileFilters)),
+      state.rom_path.empty()?nullptr:state.rom_path.c_str(),false);
+}
+
+void process_file_dialog_result(AppState& state) {
+  std::string selected_path,dialog_error;
+  {
+    std::lock_guard lock(state.dialog_result.mutex);
+    if(!state.dialog_result.ready) return;
+    selected_path.swap(state.dialog_result.path);
+    dialog_error.swap(state.dialog_result.error);
+    state.dialog_result.ready=false;
+  }
+  if(!dialog_error.empty()) {
+    state.rom_status="The ROM file picker failed: "+dialog_error;
+    return;
+  }
+  if(selected_path.empty()) return;
+
+  state.rom_path=selected_path;
+  state.rom_valid=state.game->load_game_file(std::filesystem::u8path(selected_path));
+  state.rom_status=state.rom_valid
+      ?"Verified. This dump matches the native game build."
+      :std::string(state.game->last_error());
+  state.game_started=false;
+  state.options_open=true;
+  state.paused=true;
+  state.recording=false;
+  state.replaying=false;
+  state.replay_position=0;
+  state.startup_reset_delay_frames=0;
+  state.reset_frames_remaining=0;
+  state.reset_seen_by_game=false;
+  state.reset_timed_out=false;
+  state.rewind_history.clear();
+  state.rewind_bytes=0;
+  state.runtime_error.clear();
+  state.key_down.fill(false);
+  state.button_down.fill(false);
+  state.action_pressed_latch.fill(false);
+  state.processed_frame_stamp=~std::uint64_t{0};
+  save_settings(state);
+}
+
+void load_saved_rom(AppState& state) {
+  if(state.rom_path.empty()) return;
+  state.rom_valid=state.game->load_game_file(std::filesystem::u8path(state.rom_path));
+  state.rom_status=state.rom_valid
+      ?"Verified. Your saved ROM path is ready."
+      :std::string(state.game->last_error());
 }
 
 void restart_game(AppState& state);
@@ -342,6 +434,7 @@ bool load_input_replay(AppState& state) {
 }
 
 void start_input_recording(AppState& state) {
+  if(!state.rom_valid||!state.game||!state.game->is_loaded()) return;
   state.recording=false;
   restart_game(state);
   state.replay_frames.clear();
@@ -357,6 +450,7 @@ void start_input_recording(AppState& state) {
 }
 
 void start_input_playback(AppState& state) {
+  if(!state.rom_valid||!state.game||!state.game->is_loaded()) return;
   if (state.replay_frames.empty()&&!load_input_replay(state)) return;
   restart_game(state);
   state.replaying=true;
@@ -368,7 +462,7 @@ void start_input_playback(AppState& state) {
 }
 
 bool capture_screenshot(AppState& state) {
-  if (!state.game) return false;
+  if (!state.game||!state.rom_valid||!state.game->is_loaded()) return false;
   const auto directory=state.preferences_file.parent_path()/"screenshots";
   std::error_code ec;
   std::filesystem::create_directories(directory,ec);
@@ -400,7 +494,7 @@ std::filesystem::path save_state_path(const AppState& state,int slot) {
 }
 
 bool save_game_state(AppState& state,int slot) {
-  if(!state.game||state.preferences_file.empty()) {
+  if(!state.game||!state.rom_valid||!state.game->is_loaded()||state.preferences_file.empty()) {
     state.save_status="Save-state storage is unavailable for this installation.";
     return false;
   }
@@ -449,7 +543,7 @@ bool save_game_state(AppState& state,int slot) {
 }
 
 bool load_game_state(AppState& state,int slot) {
-  if(!state.game||state.preferences_file.empty()) {
+  if(!state.game||!state.rom_valid||!state.game->is_loaded()||state.preferences_file.empty()) {
     state.save_status="Save-state storage is unavailable for this installation.";
     return false;
   }
@@ -551,6 +645,11 @@ void update_session_stats(AppState& state) {
 }
 
 void run_emulated_frame(AppState& state,SDL_AudioStream* audio) {
+  if(!state.game||!state.rom_valid||!state.game->is_loaded()) {
+    state.paused=true;
+    state.options_open=true;
+    return;
+  }
   recomp::InputState input;
   if (state.replaying) {
     if (state.replay_position>=state.replay_frames.size()) {
@@ -609,7 +708,7 @@ void request_console_reset(AppState& state) {
 }
 
 void restart_game(AppState& state) {
-  if (!state.game) return;
+  if (!state.game||!state.rom_valid||!state.game->is_loaded()) return;
   state.game->reset();
   state.rewind_history.clear();
   state.rewind_bytes=0;
@@ -882,27 +981,63 @@ void draw_options(AppState& state) {
   ImGui::SameLine();
   const float right=ImGui::GetWindowWidth()-ImGui::GetStyle().WindowPadding.x-270.0F;
   ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),right));
+  const bool can_start=state.rom_valid&&state.game&&state.game->is_loaded();
+  ImGui::BeginDisabled(!can_start);
   const char* start_label=state.game_started?"RESUME GAME":"START GAME";
   if(ImGui::Button(start_label,ImVec2(180,44))) {
-    if(!state.game_started) {
-      state.game_started=true;
-      state.startup_reset_delay_frames=kStartupResetDelayFrames;
-      state.reset_frames_remaining=0;
-      state.reset_seen_by_game=false;
-      state.reset_timed_out=false;
-      state.input_trace=state.game->input_diagnostics();
+    if(can_start) {
+      if(!state.game_started) {
+        state.game_started=true;
+        state.startup_reset_delay_frames=kStartupResetDelayFrames;
+        state.reset_frames_remaining=0;
+        state.reset_seen_by_game=false;
+        state.reset_timed_out=false;
+        state.input_trace=state.game->input_diagnostics();
+      }
+      state.options_open=false;
+      state.paused=false;
+      state.pending_select_pulse=false;
+      state.action_pressed_latch.fill(false);
     }
-    state.options_open=false;
-    state.paused=false;
-    state.pending_select_pulse=false;
-    state.action_pressed_latch.fill(false);
   }
+  ImGui::EndDisabled();
   ImGui::SameLine();
   if(ImGui::Button("QUIT",ImVec2(100,44))) state.running=false;
-  ImGui::TextDisabled("Configure controls, display and audio. Press Escape during play to return here.");
+  ImGui::TextDisabled(can_start
+      ?"Configure controls, display and audio. Press Escape during play to return here."
+      :"A matching ROM dump is required before gameplay can start.");
   ImGui::Separator();
 
   if(ImGui::BeginTabBar("generated_launcher_tabs",ImGuiTabBarFlags_FittingPolicyScroll)) {
+    if(ImGui::BeginTabItem("Game ROM")) {
+      ImGui::Spacing();
+      ImGui::TextUnformatted("YOUR CARTRIDGE FILE");
+      ImGui::TextWrapped("This native game build requires your own legally obtained ROM dump. The ROM is not included in the launcher.");
+      ImGui::Spacing();
+      if(ImGui::Button("CHOOSE GAME ROM...",ImVec2(-1,48))) request_rom_file(state);
+      ImGui::Spacing();
+      if(state.rom_valid) {
+        ImGui::TextColored(ImVec4(0.30F,0.86F,0.52F,1.0F),"ROM VERIFIED");
+        ImGui::TextWrapped("The selected file matches this build and is ready to play.");
+      } else {
+        ImGui::TextColored(ImVec4(1.0F,0.48F,0.36F,1.0F),"ROM REQUIRED");
+        ImGui::TextWrapped("%s",state.rom_status.c_str());
+      }
+      if(!state.rom_path.empty()) {
+        ImGui::Spacing();
+        ImGui::TextDisabled("SELECTED FILE");
+        ImGui::TextWrapped("%s",state.rom_path.c_str());
+      }
+      ImGui::Spacing();
+      ImGui::Separator();
+      ImGui::TextUnformatted("FILE REQUIREMENTS");
+      ImGui::BulletText("Raw .a26, .bin, or .rom file");
+      ImGui::BulletText("Exact original cartridge size and revision");
+      ImGui::TextDisabled("Expected SHA-256");
+      ImGui::TextWrapped("%s",atari2600_generated::kCartridgeSha256);
+      ImGui::TextWrapped("The selected path is saved locally. The ROM file itself is never copied into this project.");
+      ImGui::EndTabItem();
+    }
     if(ImGui::BeginTabItem("Controls")) {
       ImGui::Spacing();
       ImGui::TextWrapped("Keyboard input works independently of controllers. Select a binding, then press the key or button to assign it.");
@@ -1304,6 +1439,7 @@ int main() {
   state.game=std::move(game);
   state.window=window;
   load_settings(state);
+  load_saved_rom(state);
   if (state.settings.fullscreen) SDL_SetWindowFullscreen(window,true);
   const auto open_controller=[&state]() {
     if(state.gamepad||state.joystick) return;
@@ -1338,9 +1474,14 @@ int main() {
           save_settings(state);
         } else {
           if(event.key.key==SDLK_ESCAPE) {
-            state.options_open=!state.options_open;
-            state.paused=state.options_open;
-            if(!state.options_open) state.game_started=true;
+            if(!state.rom_valid||!state.game||!state.game->is_loaded()) {
+              state.options_open=true;
+              state.paused=true;
+            } else {
+              state.options_open=!state.options_open;
+              state.paused=state.options_open;
+              if(!state.options_open) state.game_started=true;
+            }
             state.action_pressed_latch.fill(false);
             if(state.options_open) state.pending_select_pulse=false;
           }
@@ -1452,6 +1593,7 @@ int main() {
       }
     }
 
+    process_file_dialog_result(state);
     const Uint64 now=SDL_GetTicksNS();
     if(state.rewind_held&&!state.paused) {
       if(now>=next_frame) {

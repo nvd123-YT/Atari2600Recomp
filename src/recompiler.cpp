@@ -364,30 +364,21 @@ NativeCompileResult NativeRecompiler::generate_cpp(
               << "inline constexpr std::size_t kCartridgeSize=" << cartridge.size() << ";\n"
               << "inline constexpr std::uint16_t kResetVector=0x" << hex4(cartridge.reset_vector) << ";\n"
               << "inline constexpr char kCartridgeSha256[]=\"" << cartridge.sha256 << "\";\n"
-              << "extern const std::uint8_t kCartridgeBytes[kCartridgeSize];\n"
               << "} // namespace " << name_space << "\n";
   result.game_data_header_source=data_header.str();
 
-  std::ostringstream data_source;
-  data_source << "#include \"native_game_data.hpp\"\n"
-              << "namespace " << name_space << " {\n"
-              << "const std::uint8_t kCartridgeBytes[kCartridgeSize] = {\n";
-  for (std::size_t i=0;i<cartridge.rom.size();++i) {
-    if ((i%16U)==0U) data_source << "  ";
-    data_source << "0x" << hex2(cartridge.rom[i]);
-    if (i+1U!=cartridge.rom.size()) data_source << ',';
-    if ((i%16U)==15U || i+1U==cartridge.rom.size()) data_source << '\n';
-    else data_source << ' ';
-  }
-  data_source << "};\n"
-              << "} // namespace " << name_space << "\n";
-  result.game_data_source=data_source.str();
+  result.game_data_source=
+      "// Intentionally contains no cartridge bytes.\n"
+      "// The launcher requests the user's own dump and verifies its SHA-256.\n"
+      "#include \"native_game_data.hpp\"\n";
 
   std::ostringstream game_entry;
   game_entry << "#include \"launcher/game_api.hpp\"\n"
+             << "#include \"atari2600/cartridge.hpp\"\n"
              << "#include \"atari2600/machine.hpp\"\n"
              << "#include \"native_blocks.hpp\"\n"
              << "#include \"native_game_data.hpp\"\n"
+             << "#include <filesystem>\n"
              << "#include <memory>\n"
              << "#include <string>\n"
              << "#include <utility>\n"
@@ -396,18 +387,28 @@ NativeCompileResult NativeRecompiler::generate_cpp(
              << "class GeneratedNativeGame final : public recomp::Game {\n"
              << "  atari2600::AtariMachine machine_;\n"
              << "  std::string error_;\n"
+             << "  bool loaded_{false};\n"
              << "public:\n"
-             << "  GeneratedNativeGame() {\n"
-             << "    std::vector<std::uint8_t> bytes("
-             << name_space << "::kCartridgeBytes,"
-             << name_space << "::kCartridgeBytes+" << name_space << "::kCartridgeSize);\n"
-             << "    auto cartridge=atari2600::parse_cartridge(std::move(bytes),\"generated-native-data\");\n"
-             << "    if (!cartridge) error_=cartridge.error;\n"
-             << "    else if (!machine_.load(std::move(cartridge.cartridge))) error_=std::string(machine_.last_error());\n"
+             << "  bool load_game_file(const std::filesystem::path& path) override {\n"
+             << "    loaded_=false; error_.clear();\n"
+             << "    auto result=atari2600::load_cartridge(path);\n"
+             << "    if (!result) { error_=result.error; return false; }\n"
+             << "    if (result.cartridge.size()!=" << name_space << "::kCartridgeSize) {\n"
+             << "      error_=\"This build requires the exact original cartridge size.\"; return false;\n"
+             << "    }\n"
+             << "    if (result.cartridge.sha256!=" << name_space << "::kCartridgeSha256) {\n"
+             << "      error_=\"This ROM does not match this native game build. Select the exact original ROM revision.\"; return false;\n"
+             << "    }\n"
+             << "    if (result.cartridge.reset_vector!=" << name_space << "::kResetVector) {\n"
+             << "      error_=\"The selected ROM has an unexpected reset vector.\"; return false;\n"
+             << "    }\n"
+             << "    if (!machine_.load(std::move(result.cartridge))) { error_=std::string(machine_.last_error()); return false; }\n"
+             << "    loaded_=true; error_.clear(); return true;\n"
              << "  }\n"
-             << "  void reset() override { if (machine_.loaded()) machine_.reset(); error_.clear(); }\n"
+             << "  bool is_loaded() const noexcept override { return loaded_ && machine_.loaded(); }\n"
+             << "  void reset() override { if (is_loaded()) machine_.reset(); error_.clear(); }\n"
              << "  void run_frame(const recomp::InputState& input) override {\n"
-             << "    if (!error_.empty() || !machine_.loaded()) return;\n"
+             << "    if (!is_loaded()) return;\n"
              << "    for (unsigned player=0;player<2;++player) {\n"
              << "      const auto& joy=input.joysticks[player];\n"
              << "      machine_.set_joystick(player,{joy.up,joy.down,joy.left,joy.right,joy.fire});\n"
@@ -434,8 +435,8 @@ NativeCompileResult NativeRecompiler::generate_cpp(
              << "  }\n"
              << "  std::vector<float> take_audio_samples() override { return machine_.take_audio_samples(); }\n"
              << "  std::string_view last_error() const override { return error_; }\n"
-             << "  bool save_state(std::vector<std::uint8_t>& bytes,std::string& error) const override { return machine_.save_state(bytes,error); }\n"
-             << "  bool load_state(std::span<const std::uint8_t> bytes,std::string& error) override { const bool ok=machine_.load_state(bytes,error); if(ok) error_.clear(); return ok; }\n"
+             << "  bool save_state(std::vector<std::uint8_t>& bytes,std::string& error) const override { if(!is_loaded()){error=\\"Load the matching ROM before saving.\\";return false;} return machine_.save_state(bytes,error); }\n"
+             << "  bool load_state(std::span<const std::uint8_t> bytes,std::string& error) override { if(!is_loaded()){error=\\"Load the matching ROM before restoring a save.\\";return false;} const bool ok=machine_.load_state(bytes,error); if(ok) error_.clear(); return ok; }\n"
              << "  recomp::InputDiagnostics input_diagnostics() const override {\n"
              << "    const auto d=machine_.input_diagnostics();\n"
              << "    return {d.swcha_reads,d.swchb_reads,d.reset_asserted_reads,d.select_asserted_reads,d.last_swcha,d.last_swchb};\n"
