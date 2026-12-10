@@ -35,6 +35,62 @@ endif()
 if(NOT EXISTS "${project_dir}/src/generated/game_entry.cpp")
   message(FATAL_ERROR "Exporter did not include the generated game adapter.")
 endif()
+if(NOT EXISTS "${project_dir}/recomplauncher.json")
+  message(FATAL_ERROR "Exporter did not include recomplauncher.json.")
+endif()
+if(NOT EXISTS "${project_dir}/.github/workflows/build.yml")
+  message(FATAL_ERROR "Exporter did not include the per-game build/release workflow.")
+endif()
+
+file(READ "${project_dir}/recomplauncher.json" launcher_config)
+string(JSON config_format ERROR_VARIABLE config_json_error GET "${launcher_config}" format)
+if(NOT config_json_error STREQUAL "NOTFOUND" OR NOT config_format EQUAL 1)
+  message(FATAL_ERROR "recomplauncher.json is not valid format-1 JSON: ${config_json_error}")
+endif()
+string(JSON launcher_name GET "${launcher_config}" name)
+if(NOT launcher_name STREQUAL "synthetic-Recomp")
+  message(FATAL_ERROR "RecompLauncher profile has the wrong game name: ${launcher_name}")
+endif()
+string(JSON game_input_arg GET "${launcher_config}" start args 0)
+if(NOT game_input_arg STREQUAL "--rom={input:game}")
+  message(FATAL_ERROR "RecompLauncher does not pass its selected ROM into the launcher.")
+endif()
+string(JSON game_data_arg GET "${launcher_config}" start args 1)
+if(NOT game_data_arg STREQUAL "--user-dir={data}/user")
+  message(FATAL_ERROR "RecompLauncher user-data directory is not isolated per game.")
+endif()
+string(JSON launcher_settings_count LENGTH "${launcher_config}" settings)
+if(launcher_settings_count LESS 15)
+  message(FATAL_ERROR "RecompLauncher profile is missing the expanded per-game settings.")
+endif()
+
+file(READ "${project_dir}/.github/workflows/build.yml" game_workflow)
+foreach(required_text
+    "synthetic-Recomp Build and Release"
+    "linuxdeploy"
+    "macos-15"
+    "windows-2025"
+    "gh release create"
+    "SHA256SUMS.txt")
+  string(FIND "${game_workflow}" "${required_text}" found)
+  if(found EQUAL -1)
+    message(FATAL_ERROR "Per-game workflow is missing required content: ${required_text}")
+  endif()
+endforeach()
+
+file(READ "${project_dir}/launcher/launcher_main.cpp" exported_launcher)
+foreach(required_text
+    "--rom="
+    "--user-dir"
+    "--autosave-interval="
+    "save_auto_state"
+    "append_session_log"
+    "draw_input_overlay")
+  string(FIND "${exported_launcher}" "${required_text}" found)
+  if(found EQUAL -1)
+    message(FATAL_ERROR "Exported launcher is missing the feature: ${required_text}")
+  endif()
+endforeach()
 
 set(build_dir "${project_dir}/build-ci")
 set(configure_args
