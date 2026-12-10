@@ -271,6 +271,12 @@ bool load_input_replay(AppState& state) {
     state.replay_status="Replay storage is unavailable for this installation.";
     return false;
   }
+  std::error_code file_error;
+  const auto replay_size=std::filesystem::file_size(state.replay_file,file_error);
+  if (file_error||replay_size>64ULL*1024ULL*1024ULL) {
+    state.replay_status="Replay file is missing or exceeds the 64 MiB safety limit.";
+    return false;
+  }
   std::ifstream in(state.replay_file,std::ios::binary);
   if (!in) {
     state.replay_status="No replay file has been saved for this game yet.";
@@ -784,6 +790,7 @@ void draw_options(AppState& state) {
       ImGui::EndTabItem();
     }
     if(ImGui::BeginTabItem("Game")) {
+      ImGui::BeginChild("##launcher_game_options_scroll",ImVec2(0,0),ImGuiChildFlags_None);
       ImGui::Spacing();
       if(ImGui::Button("Reset game",ImVec2(180,42))) restart_game(state);
       if(state.reset_frames_remaining>0) {
@@ -811,6 +818,15 @@ void draw_options(AppState& state) {
       ImGui::SliderFloat("Game speed",&state.settings.speed_multiplier,
                          0.25F,4.0F,"%.2fx");
       if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      const std::array<std::pair<const char*,float>,4> speed_presets{{
+        {"0.5x",0.5F},{"1x",1.0F},{"2x",2.0F},{"4x",4.0F}}};
+      for(const auto& [label,value]:speed_presets) {
+        if(ImGui::Button(label)) {
+          state.settings.speed_multiplier=value;
+          save_settings(state);
+        }
+        if(label!=speed_presets.back().first) ImGui::SameLine();
+      }
       ImGui::TextDisabled("Fast-forward and slow motion mute audio to avoid a delayed audio queue.");
       ImGui::Separator();
       ImGui::TextUnformatted("INPUT RECORDING & REPLAY");
@@ -846,6 +862,7 @@ void draw_options(AppState& state) {
         ImGui::Separator();
         ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
       }
+      ImGui::EndChild();
       ImGui::EndTabItem();
     }
     ImGui::EndTabBar();
