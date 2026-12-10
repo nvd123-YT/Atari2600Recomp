@@ -641,6 +641,9 @@ std::filesystem::path auto_save_state_path(const AppState& state) {
 bool save_auto_state(AppState& state) {
   if(!state.settings.auto_save_resume||!state.game||!state.rom_valid||
      !state.game->is_loaded()||state.preferences_file.empty()) return false;
+  // Throttle retries too: a disk-full or permission error must not be logged
+  // and retried once per render loop iteration.
+  state.last_auto_save_tick_ns=SDL_GetTicksNS();
   std::vector<std::uint8_t> bytes;
   std::string error;
   if(!state.game->save_state(bytes,error)) {
