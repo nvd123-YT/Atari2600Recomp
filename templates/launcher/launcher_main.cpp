@@ -1,4 +1,5 @@
 #include "launcher/game_api.hpp"
+#include "launcher/session_tools.hpp"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -11,7 +12,9 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <string>
+#include <vector>
 
 #ifndef GAME_LAUNCHER_PROJECT_NAME
 #define GAME_LAUNCHER_PROJECT_NAME "AtariGame"
@@ -58,6 +61,11 @@ struct Settings {
   bool fullscreen{false};
   bool muted{false};
   float volume{0.8F};
+  float speed_multiplier{1.0F};
+  float joystick_deadzone{0.28F};
+  bool show_performance{false};
+  bool pause_on_focus_loss{true};
+  std::array<bool,4> paddle_inverted{};
   std::array<SDL_Scancode,kActionCount> keys{};
   std::array<SDL_GamepadButton,kGamepadActionCount> buttons{};
   std::array<int,kGamepadActionCount> joystick_buttons{};
@@ -94,6 +102,19 @@ struct AppState {
   recomp::InputDiagnostics input_trace{};
   std::string runtime_error;
   std::filesystem::path preferences_file;
+  std::filesystem::path replay_file;
+  std::vector<recomp::InputState> replay_frames;
+  std::size_t replay_position{};
+  bool recording{false};
+  bool replaying{false};
+  std::string replay_status;
+  std::string screenshot_status;
+  std::uint64_t total_frames{};
+  std::uint64_t stats_window_frames{};
+  std::uint64_t stats_window_started_ns{};
+  double measured_game_fps{};
+  std::uint64_t playtime_ns{};
+  std::uint64_t last_playtime_tick_ns{};
 };
 
 std::filesystem::path preferences_path() {
@@ -123,7 +144,14 @@ void save_settings(const AppState& state) {
       << "scanlines=" << state.settings.scanlines << '\n'
       << "fullscreen=" << state.settings.fullscreen << '\n'
       << "muted=" << state.settings.muted << '\n'
-      << "volume=" << state.settings.volume << '\n';
+      << "volume=" << state.settings.volume << '\n'
+      << "speed_multiplier=" << state.settings.speed_multiplier << '\n'
+      << "joystick_deadzone=" << state.settings.joystick_deadzone << '\n'
+      << "show_performance=" << state.settings.show_performance << '\n'
+      << "pause_on_focus_loss=" << state.settings.pause_on_focus_loss << '\n'
+      << "playtime_seconds=" << state.playtime_ns/1000000000ULL << '\n';
+  for (std::size_t i=0;i<state.settings.paddle_inverted.size();++i)
+    out << "paddle_inverted_" << i << '=' << state.settings.paddle_inverted[i] << '\n';
   for (std::size_t i=0;i<state.settings.keys.size();++i)
     out << "key_" << i << '=' << static_cast<int>(state.settings.keys[i]) << '\n';
   for (std::size_t i=0;i<state.settings.buttons.size();++i)
@@ -137,6 +165,8 @@ void save_settings(const AppState& state) {
 void load_settings(AppState& state) {
   set_default_controls(state.settings);
   state.preferences_file=preferences_path();
+  if (!state.preferences_file.empty())
+    state.replay_file=state.preferences_file.parent_path()/"last-session.rpl";
   std::ifstream in(state.preferences_file);
   std::string line;
   while (std::getline(in,line)) {
@@ -151,6 +181,22 @@ void load_settings(AppState& state) {
       else if (key=="fullscreen") state.settings.fullscreen=std::stoi(value)!=0;
       else if (key=="muted") state.settings.muted=std::stoi(value)!=0;
       else if (key=="volume") state.settings.volume=std::clamp(std::stof(value),0.0F,2.0F);
+      else if (key=="speed_multiplier")
+        state.settings.speed_multiplier=std::clamp(std::stof(value),0.25F,4.0F);
+      else if (key=="joystick_deadzone")
+        state.settings.joystick_deadzone=std::clamp(std::stof(value),0.05F,0.75F);
+      else if (key=="show_performance")
+        state.settings.show_performance=std::stoi(value)!=0;
+      else if (key=="pause_on_focus_loss")
+        state.settings.pause_on_focus_loss=std::stoi(value)!=0;
+      else if (key=="playtime_seconds") {
+        const auto seconds=std::stoull(value);
+        state.playtime_ns=std::min<std::uint64_t>(seconds,315360000ULL)*1000000000ULL;
+      } else if (key.rfind("paddle_inverted_",0)==0) {
+        const auto i=static_cast<std::size_t>(std::stoul(key.substr(16)));
+        if (i<state.settings.paddle_inverted.size())
+          state.settings.paddle_inverted[i]=std::stoi(value)!=0;
+      }
       else if (key.rfind("key_",0)==0) {
         const auto i=static_cast<std::size_t>(std::stoul(key.substr(4)));
         const auto v=std::stoi(value);
@@ -178,6 +224,179 @@ void load_settings(AppState& state) {
   }
 }
 
+bool save_input_replay(AppState& state) {
+  if (state.replay_frames.empty()) {
+    state.replay_status="There are no recorded frames to save.";
+    return false;
+  }
+  if (state.replay_file.empty()) {
+    state.replay_status="Replay storage is unavailable for this installation.";
+    return false;
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(state.replay_file.parent_path(),ec);
+  if (ec) {
+    state.replay_status="Could not create replay folder: "+ec.message();
+    return false;
+  }
+  std::ofstream out(state.replay_file,std::ios::binary|std::ios::trunc);
+  if (!out) {
+    state.replay_status="Could not write replay file: "+state.replay_file.string();
+    return false;
+  }
+  const auto encoded=recomp::session::encode_input_replay(state.replay_frames);
+  out.write(encoded.data(),static_cast<std::streamsize>(encoded.size()));
+  if (!out) {
+    state.replay_status="A write error occurred while saving the replay.";
+    return false;
+  }
+  state.replay_status="Saved "+std::to_string(state.replay_frames.size())+
+      " frames to "+state.replay_file.string();
+  return true;
+}
+
+bool load_input_replay(AppState& state) {
+  if (state.replay_file.empty()) {
+    state.replay_status="Replay storage is unavailable for this installation.";
+    return false;
+  }
+  std::ifstream in(state.replay_file,std::ios::binary);
+  if (!in) {
+    state.replay_status="No replay file has been saved for this game yet.";
+    return false;
+  }
+  const std::string contents((std::istreambuf_iterator<char>(in)),
+                              std::istreambuf_iterator<char>());
+  std::vector<recomp::InputState> decoded;
+  std::string error;
+  if (!recomp::session::decode_input_replay(contents,decoded,error)) {
+    state.replay_status=error;
+    return false;
+  }
+  state.replay_frames=std::move(decoded);
+  state.replay_position=0;
+  state.replay_status="Loaded "+std::to_string(state.replay_frames.size())+
+      " recorded frames.";
+  return true;
+}
+
+void start_input_recording(AppState& state) {
+  state.replay_frames.clear();
+  state.replay_position=0;
+  state.replaying=false;
+  state.recording=true;
+  state.replay_status="Recording controller input...";
+  if (!state.game_started) {
+    state.game_started=true;
+    state.startup_reset_delay_frames=kStartupResetDelayFrames;
+    state.reset_frames_remaining=0;
+    state.reset_seen_by_game=false;
+    state.reset_timed_out=false;
+    state.input_trace=state.game->input_diagnostics();
+  }
+  state.options_open=false;
+  state.paused=false;
+  state.pending_select_pulse=false;
+  state.action_pressed_latch.fill(false);
+}
+
+void start_input_playback(AppState& state) {
+  if (state.replay_frames.empty()&&!load_input_replay(state)) return;
+  restart_game(state);
+  state.replaying=true;
+  state.replay_position=0;
+  state.recording=false;
+  state.replay_status="Playing recorded input...";
+  state.options_open=false;
+  state.paused=false;
+}
+
+bool capture_screenshot(AppState& state) {
+  if (!state.game) return false;
+  const auto directory=state.preferences_file.parent_path()/"screenshots";
+  std::error_code ec;
+  std::filesystem::create_directories(directory,ec);
+  if (ec) {
+    state.screenshot_status="Could not create screenshot folder: "+ec.message();
+    return false;
+  }
+  std::uint64_t index=1;
+  std::filesystem::path destination;
+  do {
+    destination=directory/("screenshot_"+std::to_string(index++)+".bmp");
+  } while (std::filesystem::exists(destination,ec)&&!ec);
+  if (ec) {
+    state.screenshot_status="Could not inspect screenshot folder: "+ec.message();
+    return false;
+  }
+  std::string error;
+  if (!recomp::session::write_bmp(destination,state.game->video_frame(),error)) {
+    state.screenshot_status=error;
+    return false;
+  }
+  state.screenshot_status="Screenshot saved: "+destination.string();
+  return true;
+}
+
+void update_session_stats(AppState& state) {
+  ++state.total_frames;
+  ++state.stats_window_frames;
+  const std::uint64_t now=SDL_GetTicksNS();
+  if (!state.paused&&state.last_playtime_tick_ns!=0&&now>=state.last_playtime_tick_ns)
+    state.playtime_ns+=now-state.last_playtime_tick_ns;
+  state.last_playtime_tick_ns=now;
+  if (state.stats_window_started_ns==0) state.stats_window_started_ns=now;
+  const std::uint64_t elapsed=now-state.stats_window_started_ns;
+  if (elapsed>=1000000000ULL) {
+    state.measured_game_fps=static_cast<double>(state.stats_window_frames)*
+        1000000000.0/static_cast<double>(elapsed);
+    state.stats_window_frames=0;
+    state.stats_window_started_ns=now;
+  }
+}
+
+void run_emulated_frame(AppState& state,SDL_AudioStream* audio) {
+  recomp::InputState input;
+  if (state.replaying) {
+    if (state.replay_position>=state.replay_frames.size()) {
+      state.replaying=false;
+      state.paused=true;
+      state.replay_status="Replay finished.";
+      return;
+    }
+    input=state.replay_frames[state.replay_position++];
+  } else {
+    input=make_input(state);
+  }
+  if (state.recording) state.replay_frames.push_back(input);
+  state.game->run_frame(input);
+  update_session_stats(state);
+  advance_reset_sequence(state);
+  state.action_pressed_latch.fill(false);
+  state.pending_select_pulse=false;
+  state.step_requested=false;
+  if (audio) {
+    auto samples=state.game->take_audio_samples();
+    const bool normal_speed=std::abs(state.settings.speed_multiplier-1.0F)<0.01F;
+    if (!state.settings.muted&&normal_speed&&!samples.empty()) {
+      for (auto& sample:samples)
+        sample=std::clamp(sample*state.settings.volume,-1.0F,1.0F);
+      SDL_PutAudioStreamData(audio,samples.data(),
+          static_cast<int>(samples.size()*sizeof(float)));
+    }
+  }
+  if (!state.game->last_error().empty()) {
+    state.runtime_error=std::string(state.game->last_error());
+    state.paused=true;
+    state.recording=false;
+    state.replaying=false;
+  } else if (state.replaying&&state.replay_position>=state.replay_frames.size()) {
+    state.replaying=false;
+    state.paused=true;
+    state.replay_status="Replay finished.";
+  }
+}
+
 void request_console_reset(AppState& state) {
   state.reset_asserted_reads_before=state.game->input_diagnostics().reset_asserted_reads;
   state.reset_seen_by_game=false;
@@ -188,6 +407,10 @@ void request_console_reset(AppState& state) {
 void restart_game(AppState& state) {
   if (!state.game) return;
   state.game->reset();
+  if (state.recording) save_input_replay(state);
+  state.recording=false;
+  state.replaying=false;
+  state.replay_position=0;
   state.game_started=true;
   state.options_open=false;
   state.paused=false;
@@ -201,6 +424,7 @@ void restart_game(AppState& state) {
   state.action_pressed_latch.fill(false);
   state.input_trace=state.game->input_diagnostics();
   state.runtime_error.clear();
+  state.last_playtime_tick_ns=SDL_GetTicksNS();
 }
 
 void advance_reset_sequence(AppState& state) {
@@ -252,8 +476,12 @@ const char* axis_name(SDL_GamepadAxis axis) {
   }
 }
 
-bool axis_negative(Sint16 value) { return value < -12000; }
-bool axis_positive(Sint16 value) { return value > 12000; }
+bool axis_negative(Sint16 value,float deadzone) {
+  return value < -static_cast<Sint16>(std::clamp(deadzone,0.05F,0.75F)*32767.0F);
+}
+bool axis_positive(Sint16 value,float deadzone) {
+  return value > static_cast<Sint16>(std::clamp(deadzone,0.05F,0.75F)*32767.0F);
+}
 
 std::uint8_t axis_to_paddle(Sint16 value,SDL_GamepadAxis axis) {
   if (axis==SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis==SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
@@ -292,26 +520,29 @@ recomp::InputState make_input(AppState& state) {
   Uint8 raw_hat=0;
   if(state.joystick&&SDL_GetNumJoystickHats(state.joystick)>0)
     raw_hat=SDL_GetJoystickHat(state.joystick,0);
-  const bool raw_up=(raw_hat&SDL_HAT_UP)!=0||axis_negative(raw_axis(1));
-  const bool raw_down=(raw_hat&SDL_HAT_DOWN)!=0||axis_positive(raw_axis(1));
-  const bool raw_left=(raw_hat&SDL_HAT_LEFT)!=0||axis_negative(raw_axis(0));
-  const bool raw_right=(raw_hat&SDL_HAT_RIGHT)!=0||axis_positive(raw_axis(0));
+  const float deadzone=state.settings.joystick_deadzone;
+  const bool raw_up=(raw_hat&SDL_HAT_UP)!=0||axis_negative(raw_axis(1),deadzone);
+  const bool raw_down=(raw_hat&SDL_HAT_DOWN)!=0||axis_positive(raw_axis(1),deadzone);
+  const bool raw_left=(raw_hat&SDL_HAT_LEFT)!=0||axis_negative(raw_axis(0),deadzone);
+  const bool raw_right=(raw_hat&SDL_HAT_RIGHT)!=0||axis_positive(raw_axis(0),deadzone);
   auto& p0=input.joysticks[0];
   auto& p1=input.joysticks[1];
-  p0={action_down(state,0,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTY))||raw_up,
-      action_down(state,1,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTY))||raw_down,
-      action_down(state,2,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTX))||raw_left,
-      action_down(state,3,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTX))||raw_right,
+  p0={action_down(state,0,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTY),deadzone)||raw_up,
+      action_down(state,1,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTY),deadzone)||raw_down,
+      action_down(state,2,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_LEFTX),deadzone)||raw_left,
+      action_down(state,3,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_LEFTX),deadzone)||raw_right,
       action_down(state,4,keys)};
-  p1={action_down(state,5,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
-      action_down(state,6,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTY)),
-      action_down(state,7,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTX)),
-      action_down(state,8,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTX)),
+  p1={action_down(state,5,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTY),deadzone),
+      action_down(state,6,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTY),deadzone),
+      action_down(state,7,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTX),deadzone),
+      action_down(state,8,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTX),deadzone),
       action_down(state,9,keys)};
   if(state.gamepad) {
     for(std::size_t i=0;i<state.settings.paddle_axes.size();++i) {
       const auto selected=state.settings.paddle_axes[i];
-      state.paddle_values[i]=axis_to_paddle(axis(selected),selected);
+      const auto value=axis_to_paddle(axis(selected),selected);
+      state.paddle_values[i]=state.settings.paddle_inverted[i]
+          ?static_cast<std::uint8_t>(255U-value):value;
     }
   } else if(state.joystick) {
     for(int i=0;i<SDL_GetNumJoystickAxes(state.joystick)&&i<4;++i) {
@@ -471,6 +702,30 @@ void draw_options(AppState& state) {
         ImGui::PopID();
       }
       ImGui::EndChild();
+      const auto live_input=make_input(state);
+      ImGui::Separator();
+      ImGui::TextUnformatted("LIVE CONTROLLER TEST");
+      for (std::size_t player=0;player<live_input.joysticks.size();++player) {
+        const auto& joy=live_input.joysticks[player];
+        ImGui::Text("Joystick %zu: U %s  D %s  L %s  R %s  FIRE %s",
+            player+1,joy.up?"ON":"--",joy.down?"ON":"--",
+            joy.left?"ON":"--",joy.right?"ON":"--",joy.fire?"ON":"--");
+      }
+      for (std::size_t paddle=0;paddle<live_input.paddles.size();++paddle) {
+        const float amount=static_cast<float>(live_input.paddles[paddle])/255.0F;
+        const std::string label="Paddle "+std::to_string(paddle+1)+"  "+
+            std::to_string(static_cast<unsigned>(live_input.paddles[paddle]));
+        ImGui::ProgressBar(amount,ImVec2(-1,18),label.c_str());
+      }
+      ImGui::SliderFloat("Joystick analog deadzone",&state.settings.joystick_deadzone,
+                         0.05F,0.75F,"%.2f");
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      for(std::size_t i=0;i<state.settings.paddle_inverted.size();++i) {
+        ImGui::PushID(static_cast<int>(600+i));
+        const std::string label="Invert paddle "+std::to_string(i+1);
+        if(ImGui::Checkbox(label.c_str(),&state.settings.paddle_inverted[i])) save_settings(state);
+        ImGui::PopID();
+      }
       if(ImGui::Button("Restore default controls",ImVec2(240,40))) {
         set_default_controls(state.settings);
         state.key_down.fill(false);
@@ -505,6 +760,8 @@ void draw_options(AppState& state) {
       ImGui::Spacing();
       if(ImGui::Checkbox("Mute game audio",&state.settings.muted)) save_settings(state);
       if(ImGui::SliderFloat("Volume",&state.settings.volume,0.0F,2.0F,"%.0f%%")) save_settings(state);
+      if(std::abs(state.settings.speed_multiplier-1.0F)>=0.01F)
+        ImGui::TextDisabled("Audio is muted automatically while slow motion or fast-forward is active.");
       ImGui::EndTabItem();
     }
     if(ImGui::BeginTabItem("Game")) {
@@ -521,7 +778,55 @@ void draw_options(AppState& state) {
       ImGui::SameLine();
       if(ImGui::Button("Step one frame",ImVec2(180,42))) state.step_requested=true;
       ImGui::TextDisabled("RESET and MODE remain visible during gameplay. F2 resets; Tab selects the next game mode.");
-      ImGui::TextDisabled("Save states and rewind are not available in this generated runtime yet.");
+      ImGui::Separator();
+      ImGui::Text("Session frames: %llu",static_cast<unsigned long long>(state.total_frames));
+      const auto seconds=state.playtime_ns/1000000000ULL;
+      ImGui::Text("Play time: %llu h %02llu m %02llu s",
+          static_cast<unsigned long long>(seconds/3600ULL),
+          static_cast<unsigned long long>((seconds/60ULL)%60ULL),
+          static_cast<unsigned long long>(seconds%60ULL));
+      if(ImGui::Checkbox("Pause when window loses focus",&state.settings.pause_on_focus_loss))
+        save_settings(state);
+      if(ImGui::Checkbox("Show performance overlay",&state.settings.show_performance))
+        save_settings(state);
+      ImGui::SliderFloat("Game speed",&state.settings.speed_multiplier,
+                         0.25F,4.0F,"%.2fx");
+      if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
+      ImGui::TextDisabled("Fast-forward and slow motion mute audio to avoid a delayed audio queue.");
+      ImGui::Separator();
+      ImGui::TextUnformatted("INPUT RECORDING & REPLAY");
+      if(state.recording) {
+        ImGui::Text("Recording %zu frames",state.replay_frames.size());
+        if(ImGui::Button("Stop and save recording",ImVec2(240,38))) {
+          state.recording=false;
+          save_input_replay(state);
+        }
+      } else if(ImGui::Button("Record a new session",ImVec2(240,38))) {
+        start_input_recording(state);
+      }
+      if(!state.recording) {
+        ImGui::SameLine();
+        if(ImGui::Button("Play last recording",ImVec2(220,38))) start_input_playback(state);
+      }
+      ImGui::TextWrapped("%s",state.replay_status.c_str());
+      if(ImGui::Button("Save current recording",ImVec2(220,34))&&!state.replay_frames.empty())
+        save_input_replay(state);
+      ImGui::SameLine();
+      if(ImGui::Button("Clear recording",ImVec2(180,34))) {
+        state.replay_frames.clear();
+        state.replaying=false;
+        state.replay_position=0;
+        state.replay_status="Recording cleared.";
+      }
+      ImGui::Separator();
+      ImGui::TextUnformatted("SCREENSHOTS");
+      if(ImGui::Button("Capture screenshot (BMP)",ImVec2(240,38))) capture_screenshot(state);
+      ImGui::TextWrapped("%s",state.screenshot_status.c_str());
+      ImGui::TextDisabled("Screenshots and the last input recording are stored in this game's application-data folder.");
+      if(!state.runtime_error.empty()) {
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
+      }
       if(!state.runtime_error.empty()) {
         ImGui::Separator();
         ImGui::TextColored(ImVec4(1.0F,0.35F,0.25F,1.0F),"%s",state.runtime_error.c_str());
@@ -535,7 +840,7 @@ void draw_options(AppState& state) {
 }
 
 void draw_game_hud(AppState& state) {
-  // Keep RESET and MODE available during play; the full launcher opens with Escape.
+  // Keep quick actions available without covering much of the game picture.
   ImGui::SetNextWindowPos(ImVec2(18,18),ImGuiCond_Always);
   ImGui::SetNextWindowBgAlpha(0.84F);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,8.0F);
@@ -544,15 +849,47 @@ void draw_game_hud(AppState& state) {
     ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
     ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNavInputs|
     ImGuiWindowFlags_NoNavFocus|ImGuiWindowFlags_NoMove);
-  if(ImGui::Button("RESET",ImVec2(92,38))) restart_game(state);
+  if(ImGui::Button("RESET",ImVec2(82,36))) restart_game(state);
   ImGui::SameLine();
-  if(ImGui::Button("MODE",ImVec2(92,38))) {
+  if(ImGui::Button("MODE",ImVec2(82,36))) {
     state.pending_select_pulse=true;
     state.paused=false;
     state.game_started=true;
   }
+  ImGui::SameLine();
+  if(ImGui::Button(state.paused?"RESUME":"PAUSE",ImVec2(96,36))) {
+    state.paused=!state.paused;
+    state.last_playtime_tick_ns=SDL_GetTicksNS();
+    if(!state.paused) state.game_started=true;
+  }
+  ImGui::SameLine();
+  if(ImGui::Button("SHOT",ImVec2(72,36))) capture_screenshot(state);
   ImGui::End();
   ImGui::PopStyleVar(2);
+}
+
+void draw_performance_overlay(const AppState& state) {
+  if(!state.settings.show_performance||state.options_open) return;
+  ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x-18.0F,18.0F),
+                           ImGuiCond_Always,ImVec2(1.0F,0.0F));
+  ImGui::SetNextWindowBgAlpha(0.78F);
+  ImGui::Begin("##game_performance",nullptr,
+      ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
+      ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoInputs|
+      ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoMove);
+  ImGui::Text("FPS %.1f  |  %.2fx",state.measured_game_fps,
+              state.settings.speed_multiplier);
+  ImGui::Text("Frames %llu",static_cast<unsigned long long>(state.total_frames));
+  ImGui::Text("SWCHA %llu  SWCHB %llu",
+      static_cast<unsigned long long>(state.input_trace.swcha_reads),
+      static_cast<unsigned long long>(state.input_trace.swchb_reads));
+  ImGui::Text("RESET reads %llu  SELECT reads %llu",
+      static_cast<unsigned long long>(state.input_trace.reset_asserted_reads),
+      static_cast<unsigned long long>(state.input_trace.select_asserted_reads));
+  if(state.recording) ImGui::TextUnformatted("REC");
+  if(state.replaying) ImGui::Text("PLAYBACK %zu/%zu",
+      state.replay_position,state.replay_frames.size());
+  ImGui::End();
 }
 
 } // namespace
@@ -629,144 +966,29 @@ int main() {
   open_controller();
 
   Uint64 next_frame=SDL_GetTicksNS();
-  constexpr Uint64 frame_period=1000000000ULL/60ULL;
+  constexpr Uint64 base_frame_period=1000000000ULL/60ULL;
+  state.last_playtime_tick_ns=next_frame;
   while (state.running) {
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-      ImGui_ImplSDL3_ProcessEvent(&event);
-      if(event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
-         event.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
-        apply_display_scaling(window,renderer,base_style,base_font_scale);
-      if (event.type==SDL_EVENT_QUIT) state.running=false;
-      if (event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat) {
-        if (state.capture_key>=0) {
-          state.settings.keys[static_cast<std::size_t>(state.capture_key)]=event.key.scancode;
-          state.capture_key=-1;
-          state.key_down.fill(false);
-          state.action_pressed_latch.fill(false);
-          save_settings(state);
-        } else {
-          if(event.key.key==SDLK_ESCAPE) {
-            state.options_open=!state.options_open;
-            state.paused=state.options_open;
-            if(!state.options_open) state.game_started=true;
-            state.action_pressed_latch.fill(false);
-            if(state.options_open) state.pending_select_pulse=false;
-          }
-          if(event.key.key==SDLK_TAB&&!state.options_open) {
-            state.pending_select_pulse=true;
-          }
-          if (event.key.key==SDLK_F2) restart_game(state);
-          if (event.key.key==SDLK_F11) {
-            state.settings.fullscreen=!state.settings.fullscreen;
-            SDL_SetWindowFullscreen(window,state.settings.fullscreen);
-            save_settings(state);
-          }
-        }
-      }
-      if (event.type==SDL_EVENT_KEY_UP || event.type==SDL_EVENT_KEY_DOWN) {
-        if (state.capture_key<0) {
-          const bool pressed=event.type==SDL_EVENT_KEY_DOWN;
-          for (std::size_t i=0;i<kActionCount;++i) {
-            if (state.settings.keys[i]!=event.key.scancode) continue;
-            state.key_down[i]=pressed;
-            if (pressed&&!state.paused&&!state.options_open)
-              state.action_pressed_latch[i]=true;
-          }
-        }
-      }
-      if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
-        state.key_down.fill(false);
-        state.button_down.fill(false);
-        state.action_pressed_latch.fill(false);
-      }
-      if(event.type==SDL_EVENT_GAMEPAD_ADDED) {
-        if(!state.gamepad) {
-          SDL_Gamepad* opened=SDL_OpenGamepad(event.gdevice.which);
-          if(opened) {
-            if(state.joystick) { SDL_CloseJoystick(state.joystick); state.joystick=nullptr; }
-            state.gamepad=opened;
-          }
-        }
-      } else if(event.type==SDL_EVENT_GAMEPAD_REMOVED&&state.gamepad&&
-                SDL_GetGamepadID(state.gamepad)==event.gdevice.which) {
-        SDL_CloseGamepad(state.gamepad);
-        state.gamepad=nullptr;
-        state.button_down.fill(false);
-        state.action_pressed_latch.fill(false);
-        open_controller();
-      } else if(event.type==SDL_EVENT_JOYSTICK_ADDED) {
-        open_controller();
-      } else if(event.type==SDL_EVENT_JOYSTICK_REMOVED&&state.joystick&&
-                SDL_GetJoystickID(state.joystick)==event.jdevice.which) {
-        SDL_CloseJoystick(state.joystick);
-        state.joystick=nullptr;
-        open_controller();
-      } else if(event.type==SDL_EVENT_JOYSTICK_BUTTON_DOWN&&state.joystick&&
-                event.jbutton.which==SDL_GetJoystickID(state.joystick)) {
-        if(state.capture_joystick_button>=0) {
-          state.settings.joystick_buttons[static_cast<std::size_t>(state.capture_joystick_button)]=
-            static_cast<int>(event.jbutton.button);
-          state.capture_joystick_button=-1;
-          save_settings(state);
-        } else if(!state.paused&&!state.options_open) {
-          for(std::size_t i=0;i<state.settings.joystick_buttons.size();++i)
-            if(state.settings.joystick_buttons[i]==static_cast<int>(event.jbutton.button))
-              state.action_pressed_latch[i]=true;
-        }
-      } else if ((event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
-                  event.type==SDL_EVENT_GAMEPAD_BUTTON_UP) && state.gamepad &&
-                 event.gbutton.which==SDL_GetGamepadID(state.gamepad)) {
-        const bool pressed=event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-        const auto button=static_cast<SDL_GamepadButton>(event.gbutton.button);
-        if (pressed && state.capture_button>=0) {
-          state.settings.buttons[static_cast<std::size_t>(state.capture_button)]=button;
-          state.capture_button=-1;
-          state.button_down.fill(false);
-          save_settings(state);
-        } else {
-          for (std::size_t i=0;i<state.settings.buttons.size();++i) {
-            if(state.settings.buttons[i]!=button) continue;
-            state.button_down[i]=pressed;
-            if(pressed&&!state.paused&&!state.options_open)
-              state.action_pressed_latch[i]=true;
-          }
-        }
-      }
-    }
-
     const Uint64 now=SDL_GetTicksNS();
-    if (!state.paused && now>=next_frame) {
-      auto input=make_input(state);
-      state.game->run_frame(input);
-      advance_reset_sequence(state);
-      state.action_pressed_latch.fill(false);
-      state.pending_select_pulse=false;
-      if (audio) {
-        auto samples=state.game->take_audio_samples();
-        if (state.settings.muted) std::fill(samples.begin(),samples.end(),0.0F);
-        else for (auto& sample:samples) sample=std::clamp(sample*state.settings.volume,-1.0F,1.0F);
-        if (!samples.empty()) SDL_PutAudioStreamData(
-            audio,samples.data(),static_cast<int>(samples.size()*sizeof(float)));
+    if (!state.paused) {
+      const auto interval=static_cast<Uint64>(
+          static_cast<double>(base_frame_period)/state.settings.speed_multiplier);
+      unsigned frames_due=0;
+      while (now>=next_frame&&frames_due<8U&&!state.paused) {
+        run_emulated_frame(state,audio);
+        next_frame+=interval;
+        ++frames_due;
       }
-      if (!state.game->last_error().empty()) {
-        state.runtime_error=std::string(state.game->last_error());
-        state.paused=true;
-      }
-      next_frame=now+frame_period;
-    } else if (state.step_requested) {
-      const auto input=make_input(state);
-      state.game->run_frame(input);
-      advance_reset_sequence(state);
-      state.action_pressed_latch.fill(false);
-      state.pending_select_pulse=false;
-      state.step_requested=false;
-      if (!state.game->last_error().empty()) {
-        state.runtime_error=std::string(state.game->last_error());
-        state.paused=true;
-      }
+      if(frames_due==8U&&now>=next_frame) next_frame=now+interval;
+    } else {
+      state.last_playtime_tick_ns=now;
+      next_frame=now+base_frame_period;
     }
-
+    if(state.step_requested) {
+      run_emulated_frame(state,audio);
+      state.paused=true;
+      state.last_playtime_tick_ns=SDL_GetTicksNS();
+    }
     const auto frame=state.game->video_frame();
     if (frame.width>0 && frame.height>0 && frame.argb_pixels.size()>=
         static_cast<std::size_t>(frame.width)*frame.height) {
@@ -835,13 +1057,18 @@ int main() {
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui::NewFrame();
     if(state.options_open) draw_options(state);
-    else draw_game_hud(state);
+    else {
+      draw_game_hud(state);
+      draw_performance_overlay(state);
+    }
     ImGui::Render();
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(),renderer);
     SDL_RenderPresent(renderer);
     SDL_Delay(1);
   }
 
+  update_session_stats(state);
+  if (state.recording) save_input_replay(state);
   save_settings(state);
   if (state.gamepad) SDL_CloseGamepad(state.gamepad);
   if (state.joystick) SDL_CloseJoystick(state.joystick);
