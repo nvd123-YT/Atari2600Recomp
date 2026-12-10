@@ -127,7 +127,7 @@ struct AppState {
   double measured_game_fps{};
   std::uint64_t playtime_ns{};
   std::uint64_t last_playtime_tick_ns{};
-  int save_slot{1};
+  int save_slot{0};
   std::string save_status;
   std::string rewind_status;
   std::deque<std::vector<std::uint8_t>> rewind_history;
@@ -393,7 +393,7 @@ bool capture_screenshot(AppState& state) {
 
 
 std::filesystem::path save_state_path(const AppState& state,int slot) {
-  return state.preferences_file.parent_path()/("save-slot-"+std::to_string(slot)+".a26state");
+  return state.preferences_file.parent_path()/("save-slot-"+std::to_string(slot+1)+".a26state");
 }
 
 bool save_game_state(AppState& state,int slot) {
@@ -441,7 +441,7 @@ bool save_game_state(AppState& state,int slot) {
     std::filesystem::remove(temporary,ec);
     return false;
   }
-  state.save_status="Saved slot "+std::to_string(slot)+".";
+  state.save_status="Saved slot "+std::to_string(slot+1)+".";
   return true;
 }
 
@@ -454,18 +454,18 @@ bool load_game_state(AppState& state,int slot) {
   std::error_code ec;
   const auto size=std::filesystem::file_size(source,ec);
   if(ec||size==0||size>2ULL*1024ULL*1024ULL) {
-    state.save_status="Save slot "+std::to_string(slot)+" is missing or invalid.";
+    state.save_status="Save slot "+std::to_string(slot+1)+" is missing or invalid.";
     return false;
   }
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
   std::ifstream in(source,std::ios::binary);
   if(!in) {
-    state.save_status="Could not open save slot "+std::to_string(slot)+".";
+    state.save_status="Could not open save slot "+std::to_string(slot+1)+".";
     return false;
   }
   in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
   if(!in) {
-    state.save_status="Could not read save slot "+std::to_string(slot)+".";
+    state.save_status="Could not read save slot "+std::to_string(slot+1)+".";
     return false;
   }
   std::string error;
@@ -482,7 +482,7 @@ bool load_game_state(AppState& state,int slot) {
   state.paused=false;
   state.game_started=true;
   state.last_playtime_tick_ns=SDL_GetTicksNS();
-  state.save_status="Loaded slot "+std::to_string(slot)+".";
+  state.save_status="Loaded slot "+std::to_string(slot+1)+".";
   return true;
 }
 
@@ -612,6 +612,7 @@ void restart_game(AppState& state) {
   state.rewind_bytes=0;
   state.rewind_held=false;
   state.processed_frame_stamp=~std::uint64_t{0};
+  state.previous_pixels.clear();
   if (state.recording) save_input_replay(state);
   state.recording=false;
   state.replaying=false;
