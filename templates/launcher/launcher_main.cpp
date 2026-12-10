@@ -18,6 +18,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,8 @@
 #endif
 
 namespace {
+
+std::filesystem::path g_user_data_override;
 
 constexpr std::size_t kActionCount=18;
 constexpr std::size_t kGamepadActionCount=10;
@@ -74,6 +77,8 @@ struct Settings {
   float joystick_deadzone{0.28F};
   bool show_performance{false};
   bool pause_on_focus_loss{true};
+  bool auto_save_resume{true};
+  bool show_input_overlay{false};
   float brightness{1.0F};
   float contrast{1.0F};
   float saturation{1.0F};
@@ -157,6 +162,12 @@ struct AppState {
 };
 
 std::filesystem::path preferences_path() {
+  if(!g_user_data_override.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(g_user_data_override,ec);
+    if(ec) return {};
+    return g_user_data_override/"settings.ini";
+  }
   char* base=SDL_GetPrefPath("GeneratedAtariGame",GAME_LAUNCHER_PROJECT_NAME);
   if (!base) return {};
   const auto result=std::filesystem::path(base)/"settings.ini";
@@ -199,6 +210,8 @@ void save_settings(const AppState& state) {
       << "joystick_deadzone=" << state.settings.joystick_deadzone << '\n'
       << "show_performance=" << state.settings.show_performance << '\n'
       << "pause_on_focus_loss=" << state.settings.pause_on_focus_loss << '\n'
+      << "auto_save_resume=" << state.settings.auto_save_resume << '\n'
+      << "show_input_overlay=" << state.settings.show_input_overlay << '\n'
       << "playtime_seconds=" << state.playtime_ns/1000000000ULL << '\n'
       << "game_file=" << state.rom_path << '\n';
   for (std::size_t i=0;i<state.settings.paddle_inverted.size();++i)
@@ -258,6 +271,10 @@ void load_settings(AppState& state) {
         state.settings.show_performance=std::stoi(value)!=0;
       else if (key=="pause_on_focus_loss")
         state.settings.pause_on_focus_loss=std::stoi(value)!=0;
+      else if (key=="auto_save_resume")
+        state.settings.auto_save_resume=std::stoi(value)!=0;
+      else if (key=="show_input_overlay")
+        state.settings.show_input_overlay=std::stoi(value)!=0;
       else if (key=="playtime_seconds") {
         const auto seconds=std::stoull(value);
         state.playtime_ns=std::min<std::uint64_t>(seconds,315360000ULL)*1000000000ULL;
@@ -295,6 +312,15 @@ void load_settings(AppState& state) {
   }
 }
 
+void append_session_log(const AppState& state,const std::string& message) {
+  if(state.preferences_file.empty()) return;
+  const auto directory=state.preferences_file.parent_path()/"logs";
+  std::error_code ec;
+  std::filesystem::create_directories(directory,ec);
+  if(ec) return;
+  std::ofstream out(directory/"game.log",std::ios::app);
+  if(out) out << SDL_GetTicksNS() << " " << message << '\n';
+}
 
 void SDLCALL rom_file_selected(void* userdata,const char* const* filelist,int) {
   auto* result=static_cast<FileDialogResult*>(userdata);
@@ -319,21 +345,10 @@ void request_rom_file(AppState& state) {
       state.rom_path.empty()?nullptr:state.rom_path.c_str(),false);
 }
 
-void process_file_dialog_result(AppState& state) {
-  std::string selected_path,dialog_error;
-  {
-    std::lock_guard lock(state.dialog_result.mutex);
-    if(!state.dialog_result.ready) return;
-    selected_path.swap(state.dialog_result.path);
-    dialog_error.swap(state.dialog_result.error);
-    state.dialog_result.ready=false;
-  }
-  if(!dialog_error.empty()) {
-    state.rom_status="The ROM file picker failed: "+dialog_error;
-    return;
-  }
-  if(selected_path.empty()) return;
+bool load_auto_state(AppState& state);
 
+bool load_rom_path(AppState& state,const std::string& selected_path) {
+  if(selected_path.empty()) return false;
   state.rom_path=selected_path;
   state.rom_valid=state.game->load_game_file(std::filesystem::u8path(selected_path));
   state.rom_status=state.rom_valid
@@ -356,7 +371,31 @@ void process_file_dialog_result(AppState& state) {
   state.button_down.fill(false);
   state.action_pressed_latch.fill(false);
   state.processed_frame_stamp=~std::uint64_t{0};
+  append_session_log(state,state.rom_valid
+      ?"Loaded verified ROM: "+selected_path
+      :"Rejected ROM: "+selected_path+" ("+state.rom_status+")");
   save_settings(state);
+  if(state.rom_valid&&state.settings.auto_save_resume)
+    (void)load_auto_state(state);
+  return state.rom_valid;
+}
+
+void process_file_dialog_result(AppState& state) {
+  std::string selected_path,dialog_error;
+  {
+    std::lock_guard lock(state.dialog_result.mutex);
+    if(!state.dialog_result.ready) return;
+    selected_path.swap(state.dialog_result.path);
+    dialog_error.swap(state.dialog_result.error);
+    state.dialog_result.ready=false;
+  }
+  if(!dialog_error.empty()) {
+    state.rom_status="The ROM file picker failed: "+dialog_error;
+    append_session_log(state,state.rom_status);
+    return;
+  }
+  if(selected_path.empty()) return;
+  (void)load_rom_path(state,selected_path);
 }
 
 void load_saved_rom(AppState& state) {
@@ -485,6 +524,7 @@ bool capture_screenshot(AppState& state) {
     return false;
   }
   state.screenshot_status="Screenshot saved: "+destination.string();
+  append_session_log(state,state.screenshot_status);
   return true;
 }
 
@@ -539,6 +579,7 @@ bool save_game_state(AppState& state,int slot) {
     return false;
   }
   state.save_status="Saved slot "+std::to_string(slot+1)+".";
+  append_session_log(state,state.save_status);
   return true;
 }
 
@@ -580,6 +621,95 @@ bool load_game_state(AppState& state,int slot) {
   state.game_started=true;
   state.last_playtime_tick_ns=SDL_GetTicksNS();
   state.save_status="Loaded slot "+std::to_string(slot+1)+".";
+  append_session_log(state,state.save_status);
+  return true;
+}
+
+std::filesystem::path auto_save_state_path(const AppState& state) {
+  if(state.preferences_file.empty()) return {};
+  return state.preferences_file.parent_path()/"auto-resume.a26state";
+}
+
+bool save_auto_state(AppState& state) {
+  if(!state.settings.auto_save_resume||!state.game||!state.rom_valid||
+     !state.game->is_loaded()||state.preferences_file.empty()) return false;
+  std::vector<std::uint8_t> bytes;
+  std::string error;
+  if(!state.game->save_state(bytes,error)) {
+    state.save_status="Auto-save failed: "+error;
+    append_session_log(state,state.save_status);
+    return false;
+  }
+  const auto destination=auto_save_state_path(state);
+  std::error_code ec;
+  std::filesystem::create_directories(destination.parent_path(),ec);
+  if(ec) {
+    state.save_status="Could not create auto-save folder: "+ec.message();
+    append_session_log(state,state.save_status);
+    return false;
+  }
+  auto temporary=destination;
+  temporary += ".tmp";
+  {
+    std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
+    if(!out) {
+      state.save_status="Could not open auto-save file for writing.";
+      append_session_log(state,state.save_status);
+      return false;
+    }
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if(!out) {
+      state.save_status="Failed while writing auto-save file.";
+      std::filesystem::remove(temporary,ec);
+      append_session_log(state,state.save_status);
+      return false;
+    }
+  }
+  std::filesystem::rename(temporary,destination,ec);
+  if(ec) {
+    std::error_code ignored;
+    std::filesystem::remove(destination,ignored);
+    ec.clear();
+    std::filesystem::rename(temporary,destination,ec);
+  }
+  if(ec) {
+    state.save_status="Could not finalize auto-save: "+ec.message();
+    std::filesystem::remove(temporary,ec);
+    append_session_log(state,state.save_status);
+    return false;
+  }
+  state.save_status="Automatically saved the current session.";
+  append_session_log(state,state.save_status);
+  return true;
+}
+
+bool load_auto_state(AppState& state) {
+  if(!state.settings.auto_save_resume||!state.game||!state.rom_valid||
+     !state.game->is_loaded()||state.preferences_file.empty()) return false;
+  const auto source=auto_save_state_path(state);
+  std::error_code ec;
+  const auto size=std::filesystem::file_size(source,ec);
+  if(ec||size==0||size>2ULL*1024ULL*1024ULL) return false;
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+  std::ifstream in(source,std::ios::binary);
+  if(!in) return false;
+  in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+  if(!in) return false;
+  std::string error;
+  if(!state.game->load_state(bytes,error)) {
+    state.save_status="Previous auto-save was not restored: "+error;
+    append_session_log(state,state.save_status);
+    return false;
+  }
+  state.options_open=true;
+  state.paused=true;
+  state.game_started=true;
+  state.last_playtime_tick_ns=SDL_GetTicksNS();
+  state.processed_frame_stamp=~std::uint64_t{0};
+  state.save_status="Restored the previous session automatically.";
+  append_session_log(state,state.save_status);
   return true;
 }
 
@@ -733,6 +863,7 @@ void restart_game(AppState& state) {
   state.input_trace=state.game->input_diagnostics();
   state.runtime_error.clear();
   state.last_playtime_tick_ns=SDL_GetTicksNS();
+  append_session_log(state,"Game reset.");
 }
 
 void advance_reset_sequence(AppState& state) {
@@ -1247,6 +1378,11 @@ void draw_options(AppState& state) {
         save_settings(state);
       if(ImGui::Checkbox("Show performance overlay",&state.settings.show_performance))
         save_settings(state);
+      if(ImGui::Checkbox("Show live input overlay (F10)",&state.settings.show_input_overlay))
+        save_settings(state);
+      if(ImGui::Checkbox("Auto-save and resume next time",&state.settings.auto_save_resume))
+        save_settings(state);
+      ImGui::TextDisabled("Auto-resume is stored separately from your three manual save slots.");
       ImGui::SliderFloat("Game speed",&state.settings.speed_multiplier,
                          0.25F,4.0F,"%.2fx");
       if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
@@ -1380,9 +1516,72 @@ void draw_performance_overlay(const AppState& state) {
   ImGui::End();
 }
 
+void draw_input_overlay(AppState& state) {
+  if(!state.settings.show_input_overlay||state.options_open||!state.game||
+     !state.rom_valid||!state.game->is_loaded()) return;
+  const auto input=make_input(state);
+  ImGui::SetNextWindowPos(ImVec2(18.0F,66.0F),ImGuiCond_Always);
+  ImGui::SetNextWindowBgAlpha(0.76F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,7.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(10,8));
+  ImGui::Begin("##live_input_monitor",nullptr,
+      ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoDecoration|
+      ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNavInputs|
+      ImGuiWindowFlags_NoNavFocus|ImGuiWindowFlags_NoMove);
+  for(std::size_t player=0;player<input.joysticks.size();++player) {
+    const auto& joy=input.joysticks[player];
+    ImGui::Text("P%zu  U:%s D:%s L:%s R:%s FIRE:%s",player+1,
+        joy.up?"ON":"--",joy.down?"ON":"--",joy.left?"ON":"--",
+        joy.right?"ON":"--",joy.fire?"ON":"--");
+  }
+  for(std::size_t paddle=0;paddle<input.paddles.size();++paddle) {
+    const float amount=static_cast<float>(input.paddles[paddle])/255.0F;
+    const std::string label="Paddle "+std::to_string(paddle+1)+"  "+
+        std::to_string(static_cast<unsigned>(input.paddles[paddle]));
+    ImGui::ProgressBar(amount,ImVec2(190.0F,13.0F),label.c_str());
+  }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+}
+
 } // namespace
 
-int main() {
+int main(int argc,char** argv) {
+  std::string requested_rom;
+  std::string requested_user_dir;
+  bool fullscreen_override=false,fullscreen_override_set=false;
+  bool mute_override=false,mute_override_set=false;
+  bool scanlines_override=false,scanlines_override_set=false;
+  bool speed_override_set=false,palette_override_set=false;
+  float speed_override=1.0F;
+  int palette_override=0;
+  for(int i=1;i<argc;++i) {
+    const std::string argument=argv[i]?argv[i]:"";
+    if(argument=="--rom"&&i+1<argc) requested_rom=argv[++i];
+    else if(argument.rfind("--rom=",0)==0) requested_rom=argument.substr(6);
+    else if(argument=="--user-dir"&&i+1<argc) requested_user_dir=argv[++i];
+    else if(argument.rfind("--user-dir=",0)==0) requested_user_dir=argument.substr(11);
+    else if(argument=="--fullscreen") { fullscreen_override=true; fullscreen_override_set=true; }
+    else if(argument=="--windowed") { fullscreen_override=false; fullscreen_override_set=true; }
+    else if(argument=="--mute-audio") { mute_override=true; mute_override_set=true; }
+    else if(argument=="--audio") { mute_override=false; mute_override_set=true; }
+    else if(argument=="--scanlines") { scanlines_override=true; scanlines_override_set=true; }
+    else if(argument=="--no-scanlines") { scanlines_override=false; scanlines_override_set=true; }
+    else if(argument.rfind("--speed=",0)==0) {
+      try {
+        const float parsed=std::stof(argument.substr(8));
+        if(std::isfinite(parsed)) { speed_override=std::clamp(parsed,0.25F,4.0F); speed_override_set=true; }
+      } catch(...) {}
+    } else if(argument.rfind("--palette=",0)==0) {
+      const auto value=argument.substr(10);
+      if(value=="original") { palette_override=0; palette_override_set=true; }
+      else if(value=="grayscale") { palette_override=1; palette_override_set=true; }
+      else if(value=="amber") { palette_override=2; palette_override_set=true; }
+      else if(value=="green") { palette_override=3; palette_override_set=true; }
+      else if(value=="cool") { palette_override=4; palette_override_set=true; }
+    }
+  }
+  if(!requested_user_dir.empty()) g_user_data_override=std::filesystem::u8path(requested_user_dir);
   if (!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD|SDL_INIT_JOYSTICK)) return 1;
   auto game=recomp::create_game();
   if (!game) {
@@ -1439,8 +1638,18 @@ int main() {
   state.game=std::move(game);
   state.window=window;
   load_settings(state);
-  load_saved_rom(state);
+  if(fullscreen_override_set) state.settings.fullscreen=fullscreen_override;
+  if(mute_override_set) state.settings.muted=mute_override;
+  if(scanlines_override_set) state.settings.scanlines=scanlines_override;
+  if(speed_override_set) state.settings.speed_multiplier=speed_override;
+  if(palette_override_set) state.settings.palette_mode=palette_override;
+  if(!requested_rom.empty()) (void)load_rom_path(state,requested_rom);
+  else {
+    load_saved_rom(state);
+    if(state.rom_valid&&state.settings.auto_save_resume) (void)load_auto_state(state);
+  }
   if (state.settings.fullscreen) SDL_SetWindowFullscreen(window,true);
+  append_session_log(state,"Launcher started.");
   const auto open_controller=[&state]() {
     if(state.gamepad||state.joystick) return;
     int count=0;
@@ -1507,6 +1716,10 @@ int main() {
             state.paused=false;
             state.game_started=true;
             next_frame=SDL_GetTicksNS();
+          }
+          if(event.key.key==SDLK_F10) {
+            state.settings.show_input_overlay=!state.settings.show_input_overlay;
+            save_settings(state);
           }
           if(event.key.key==SDLK_F12) capture_screenshot(state);
           if (event.key.key==SDLK_F11) {
@@ -1695,6 +1908,7 @@ int main() {
     else {
       draw_game_hud(state);
       draw_performance_overlay(state);
+      draw_input_overlay(state);
     }
     ImGui::Render();
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(),renderer);
@@ -1706,6 +1920,8 @@ int main() {
   if(!state.paused&&state.last_playtime_tick_ns!=0&&shutdown_now>=state.last_playtime_tick_ns)
     state.playtime_ns+=shutdown_now-state.last_playtime_tick_ns;
   if (state.recording) save_input_replay(state);
+  if(state.settings.auto_save_resume) (void)save_auto_state(state);
+  append_session_log(state,"Launcher closed.");
   save_settings(state);
   if (state.gamepad) SDL_CloseGamepad(state.gamepad);
   if (state.joystick) SDL_CloseJoystick(state.joystick);
