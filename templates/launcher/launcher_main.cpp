@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef GAME_LAUNCHER_PROJECT_NAME
@@ -820,12 +821,13 @@ void draw_options(AppState& state) {
       if(ImGui::IsItemDeactivatedAfterEdit()) save_settings(state);
       const std::array<std::pair<const char*,float>,4> speed_presets{{
         {"0.5x",0.5F},{"1x",1.0F},{"2x",2.0F},{"4x",4.0F}}};
-      for(const auto& [label,value]:speed_presets) {
+      for(std::size_t i=0;i<speed_presets.size();++i) {
+        const auto& [label,value]=speed_presets[i];
         if(ImGui::Button(label)) {
           state.settings.speed_multiplier=value;
           save_settings(state);
         }
-        if(label!=speed_presets.back().first) ImGui::SameLine();
+        if(i+1U<speed_presets.size()) ImGui::SameLine();
       }
       ImGui::TextDisabled("Fast-forward and slow motion mute audio to avoid a delayed audio queue.");
       ImGui::Separator();
