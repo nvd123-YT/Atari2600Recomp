@@ -115,6 +115,16 @@ Each exported project includes .github/workflows/build.yml. When the folder is p
 
 This per-game CI workflow is separate from the main Atari 2600 Recomp repository's GUI/CLI release workflow.
 
+## Player features included in every export
+
+The generated launcher includes remappable keyboard, SDL gamepad, and raw joystick inputs; a live input tester; configurable analog deadzone; independent paddle-axis inversion; pause/resume; frame stepping; automatic pause on focus loss; fullscreen and display filters; volume control; and persistent per-game preferences.
+
+Additional session features are available in Options and through shortcuts: F3 toggles the FPS/input diagnostics overlay, F5 records/stops and saves controller input, F6 replays the last saved input session, and F12 saves a BMP screenshot. F2 resets, F11 toggles fullscreen, Tab pulses SELECT/MODE, and Escape opens Options. The HUD provides RESET, MODE, PAUSE/RESUME, and SHOT controls.
+
+Each exported game stores its own settings, playtime, screenshot collection, and last-session.rpl replay file in the operating system's application-data location. A replay records inputs per frame rather than video/audio and restarts the game before playback. Slow motion and fast-forward are adjustable from 0.25x to 4x; audio is muted when the speed differs from 1x.
+
+The performance overlay reports measured game FPS, total frames, speed, SWCHA/SWCHB read counts, RESET/SELECT read counts, and current recording/replay state.
+
 ## Native-code and compatibility limits
 
 The generator emits a PC-addressed dispatcher for statically recovered basic blocks, generated native instruction calls, cartridge data, and a game-entry adapter. The exported native game does not use the workbench's interpreter as its opcode execution loop.
