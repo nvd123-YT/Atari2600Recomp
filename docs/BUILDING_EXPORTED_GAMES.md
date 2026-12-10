@@ -1,0 +1,104 @@
+# Building exported games into native executables
+
+An Atari 2600 Recomp export is a standalone **C++ source project**. Exporting writes the generated game code, the runtime files it needs, a small desktop launcher, a CMake build definition, a startup test, reports, notices, and a GitHub Actions build workflow. You then compile that folder into a native executable for your own operating system.
+
+The original Atari 2600 Recomp GUI or CLI is not needed to build or run the exported project.
+
+## 1. Requirements
+
+- CMake 3.24 or newer.
+- A C++20 compiler and its platform build tools.
+- Git.
+- Internet access for the first configure when pinned SDL3 and Dear ImGui dependencies are not already installed.
+
+Examples of suitable native toolchains include Visual Studio 2022 on Windows, Xcode Command Line Tools on macOS, and GCC or Clang with the usual build tools on Linux. The exported CMake project uses SDL3 and Dear ImGui for its launcher. It fetches pinned versions when it cannot find a suitable installed SDL3 package.
+
+## 2. Export the game
+
+In the desktop application, load the ROM and choose **Export Native Project**. Select a parent folder. The exporter creates a new game-named subfolder inside it. An existing destination is never overwritten.
+
+The equivalent CLI command is:
+
+~~~sh
+atari2600-cli export-project "game.a26" --output-dir ./exports
+~~~
+
+The command prints the full path of the generated project folder. Open a terminal in that folder before running the build commands below.
+
+The export is a source folder, not a prebuilt executable or ZIP archive. The original ROM file is not copied. Read-only cartridge bytes are embedded as generated C++ data instead.
+
+## 3. Configure, compile, and test
+
+Run these commands from the exported project root:
+
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+~~~
+
+What each command does:
+
+1. CMake configures the project and obtains its pinned launcher dependencies when needed.
+2. The build compiles the generated native game sources, runtime, and SDL3 desktop launcher into the game-launcher target. It also builds the startup test.
+3. CTest runs the exported project's startup test.
+
+A successful CTest run is a useful build/startup check. It is not a substitute for testing the actual title's complete gameplay.
+
+## 4. Start the native game
+
+After a successful build, the executable or app bundle is in the build directory:
+
+| Host operating system | Run the generated game |
+|---|---|
+| Linux | **./build/game-launcher** |
+| macOS | **open build/game-launcher.app** |
+| Windows with the standard Visual Studio generator | **build/Release/game-launcher.exe** |
+
+On Windows PowerShell, run:
+
+~~~powershell
+.\build\Release\game-launcher.exe
+~~~
+
+The macOS target is an application bundle. Open it with Finder or the open command. Linux and Windows produce a normal executable.
+
+The executable is native to the host OS and architecture used for the build. Build on each target platform, or configure a suitable cross-compilation toolchain, to produce builds for other platforms.
+
+## 5. Optional: install into a separate folder
+
+To stage the built application separately from the build tree:
+
+~~~sh
+cmake --install build --config Release --prefix dist
+~~~
+
+The installed launcher is placed at:
+
+- Linux: **dist/bin/game-launcher**
+- Windows: **dist/bin/game-launcher.exe**
+- macOS: **dist/game-launcher.app**
+
+Open the macOS app bundle with the open command; run the Linux or Windows executable from its respective path.
+
+## 6. What is being compiled?
+
+The exported source project includes a PC-addressed native block dispatcher, generated native instruction calls, embedded cartridge-data source, a generated game-entry adapter, the standalone runtime, and the launcher. Its game loop calls the generated native dispatcher; it does not use the workbench's reference interpreter to execute the cartridge opcodes.
+
+The launcher provides a native window, game presentation, reset and fullscreen controls, keyboard and SDL gamepad input, four paddle input channels, and audio output where supported by the generated runtime. Use Escape to open Options. The default keyboard controls are arrow keys plus Space for joystick 1 and WASD plus F for joystick 2; paddle keyboard controls are J/L, I/K, and the numeric keypad. The Options screen allows remapping.
+
+## 7. Compatibility limits and troubleshooting
+
+- A successful export means the static native generator accepted the currently analyzed code and created the source project. It does not certify the title.
+- The native runtime fails closed if execution reaches a program counter that has no generated block. It does not silently fall back to interpreting the ROM.
+- Dynamic or overlapping control flow, undocumented opcodes, bank-switched cartridges, and hardware timing still limit compatibility.
+- The current loader targets raw 2 KiB and 4 KiB linear cartridges. Bank-switching mapper support is not included.
+- If CMake cannot fetch dependencies, check Git and internet access or install a compatible SDL3 package and configure again.
+- If the compiler or CMake is not found, install the platform's C++ build tools and CMake, then reopen the terminal so PATH changes take effect.
+- If the game builds but stops at runtime, record the runtime error and test ROM hash. A compiled executable is not the same as a fully verified playable game.
+
+The exported folder includes a GitHub Actions workflow under .github/workflows/build.yml. Push the folder to a repository you own to have that workflow build and test it on Linux, macOS, and Windows.
+
+## ROM and distribution rights
+
+The original ROM file is not copied into the project, but its read-only cartridge bytes are included in generated C++ source. That generated source and any other game-derived material may still be protected by copyright. Only distribute an exported project when you have the rights to share all of its generated content.
