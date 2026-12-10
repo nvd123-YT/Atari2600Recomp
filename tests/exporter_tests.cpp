@@ -51,6 +51,11 @@ int main() {
     assert(contents.find("scanline_strength")!=std::string::npos);
     assert(contents.find("deadzone")!=std::string::npos);
     assert(contents.find("auto-resume.a26state")!=std::string::npos);
+    assert(contents.find("--resolution=320x240")!=std::string::npos);
+    assert(contents.find("--resolution=3840x2160")!=std::string::npos);
+    assert(contents.find("--resolution=7680x4320")!=std::string::npos);
+    assert(contents.find("--upscale=auto")!=std::string::npos);
+    assert(contents.find("--upscale=20")!=std::string::npos);
   }
   {
     std::ifstream workflow(result.project_directory/".github/workflows/build.yml",std::ios::binary);
@@ -70,6 +75,11 @@ int main() {
                                 std::istreambuf_iterator<char>());
     assert(contents.find("--user-dir")!=std::string::npos);
     assert(contents.find("--autosave-interval=")!=std::string::npos);
+    assert(contents.find("--resolution=")!=std::string::npos);
+    assert(contents.find("--upscale=")!=std::string::npos);
+    assert(contents.find("kResolutionPresets")!=std::string::npos);
+    assert(contents.find("kUpscaleFactors")!=std::string::npos);
+    assert(contents.find("SDL_SetWindowSize")!=std::string::npos);
     assert(contents.find("save_auto_state")!=std::string::npos);
     assert(contents.find("append_session_log")!=std::string::npos);
     assert(contents.find("draw_input_overlay")!=std::string::npos);
