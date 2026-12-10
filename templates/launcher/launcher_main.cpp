@@ -2191,7 +2191,7 @@ int main(int argc,char** argv) {
         if (state.settings.integer_scale) {
           // Atari pixels are 1.6:1; the visible 160x192 raster is 4:3.
           const int picture_width=(static_cast<int>(frame.width)*8)/5;
-          const int scale=std::min(output_width/picture_width,
+          const int scale=std::min(static_cast<int>(game_area_width)/picture_width,
                                    output_height/static_cast<int>(frame.height));
           if (scale>=1) {
             width=static_cast<float>(picture_width*scale);
