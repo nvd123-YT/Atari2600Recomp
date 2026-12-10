@@ -1,65 +1,103 @@
 # Atari 2600 Recomp
 
-A cross-platform Atari 2600 **recompilation and development suite** with separate GUI and CLI frontends sharing one core. The longer-term goal is to turn user-supplied 6507 cartridge code into native host source and a standalone game project with its own lightweight launcher that users can download, inspect, build, and publish in their own GitHub repositories.
+A cross-platform Atari 2600 recompilation and development suite with separate GUI and headless CLI frontends sharing one C++ core. It analyzes user-supplied 6507 cartridge code, generates native C++ for statically discovered blocks, and exports a standalone game source project with its own lightweight launcher.
 
-> **Current status:** the first integrated interpreter-based test runtime includes documented 6507 instructions, a 13-bit Atari bus, RIOT RAM/timer/ports, a color-clock TIA raster, approximate two-channel TIA audio, joystick input, and four analog paddle charge inputs. The GUI has Play/Pause, Reset, Step Frame, remappable keyboard/gamepad buttons, analog stick-to-paddle mapping and locally saved control settings. The CLI runs frames headlessly and saves PPM screenshots. This remains an early testing emulator, not yet a validated or highly compatible Atari 2600 implementation. TIA fidelity, audio, paddle timing, RIOT behavior and game-specific compatibility still require reference validation. Native code generation and actual project export are not implemented.
+> **Current status:** the project has a working GUI/CLI workflow, a reference interpreter for bring-up, a first static native-code generator, and a folder exporter that assembles the generated game, runtime, launcher, build files, tests, reports, and a GitHub Actions workflow. The exported project can be built into a host-native executable with CMake. This is still experimental: native execution fails closed on an uncompiled program counter, and a successful build or synthetic CI test does not certify a commercial game as playable. TIA, RIOT, audio, input timing, mapper support, and title-specific compatibility continue to need validation.
 
-## Start testing a ROM
+## What the tool does
 
-Build the application as described below, then run:
+- Load raw 2 KiB and 4 KiB linear Atari 2600 cartridge images (.a26, .bin, or .rom).
+- Inspect metadata, identify the image with SHA-256, analyze reachable code, disassemble instructions, and produce JSON analysis.
+- Generate a native C++ block dispatcher, cartridge data source, and generated-game adapter.
+- Export a complete standalone game source folder from either the GUI or CLI.
+- Build the exported project into a native executable for the operating system on which it is compiled.
 
-    atari2600-cli info "Oink! (USA).a26"
-    atari2600-cli run "Oink! (USA).a26" --frames 120 --screenshot oink.ppm
+The current cartridge loader does not support bank-switched mappers. The native generator rejects statically reachable unsupported opcodes or incomplete analysis rather than silently falling back to interpreter execution.
 
-The temporary `run` command is a development-only reference harness for checking CPU/peripheral behavior; it is not a native recompiled game. The static `analyze` and `disassemble` commands are the first native-recompiler front-end tools. The GUI's reference preview is likewise for bring-up and differential testing only.
+## Try the CLI
 
-The main GUI defaults are arrow keys + Space for joystick 1 and WASD + F for joystick 2. Paddle keyboard defaults are J/L, I/K and the numeric keypad. The connected gamepad maps its D-pad and face buttons to joystick controls; its left/right analog sticks map to the four paddle channels. You can remap keyboard bindings, gamepad buttons and paddle axes. Settings are stored locally in the application's preferences directory.
+After building the tool from source, use:
 
-The machine supports separate Atari joystick and paddle input paths. Joystick directions are read through RIOT SWCHA and fire through TIA INPT4/INPT5. Paddle values are exposed through TIA INPT0-INPT3 as charge-time inputs after the VBLANK discharge control. This first paddle model is an approximation and must be tested with real paddle games.
+~~~sh
+atari2600-cli help
+atari2600-cli info "game.a26"
+atari2600-cli validate "game.a26"
+atari2600-cli hash "game.a26"
+atari2600-cli analyze "game.a26" --json analysis.json
+atari2600-cli disassemble "game.a26"
+atari2600-cli recompile "game.a26" --output-dir generated-src
+atari2600-cli export-project "game.a26" --output-dir ./exports
+atari2600-cli run "game.a26" --frames 600 --screenshot frame.ppm
+~~~
 
-Use legally obtained ROM images. The initial loader accepts raw 2 KiB and 4 KiB linear cartridges only. The four initial compatibility targets are Oink!, Barnstorming, Pitfall!, and Yars' Revenge. A ROM being recognized or reaching a frame is not a compatibility certification; each title must be tested for boot stability, input, graphics, audio and sustained gameplay.
+The run command is an interpreter-based reference/bring-up harness for inspecting CPU and peripheral behavior. It is not the native exported game. The recompile command writes the five native source/header outputs only. The export-project command creates the complete standalone project folder, including the launcher and CMake build system.
 
-## GUI and CLI
+The GUI also provides a cartridge preview, remappable controls, and an **Export Native Project** action. The preview is a development reference runtime; the exported game executes generated native C++.
 
-The GUI and CLI share a single C++ core. The GUI uses SDL3 and Dear ImGui. The CLI is headless and does not require SDL3:
+## Build an exported game into a native executable
 
-    atari2600-cli help
-    atari2600-cli validate game.a26
-    atari2600-cli hash game.a26
-    atari2600-cli analyze game.a26 --json analysis.json
-    atari2600-cli disassemble game.a26
-    atari2600-cli recompile game.a26 --output-dir generated-src
-atari2600-cli export-project game.a26 --output-dir ./exports
-    atari2600-cli run game.a26 --frames 600 --screenshot frame.ppm
+Export creates a source project; it does not immediately compile a platform-specific executable. Open a terminal in the generated game folder and build it with CMake:
 
-The initial `recompile` command generates a native C++ block dispatcher, a matching header, a C++ data array for cartridge reads, and a game-entry adapter that runs only native blocks. This is a compiler front-end milestone; it does not yet create the full standalone runtime/launcher project or guarantee that dynamic control-flow targets can all be resolved. The generated data array is derived from the supplied cartridge, so distribution rights still apply.
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+~~~
 
-## Exported native game projects
+The result is a native executable for the current host:
 
-The intended exporter creates a self-contained folder or ZIP with generated C++ game code, the runtime sources it requires, CMake build files, tests, reports, notices, GitHub Actions and a small standalone **game launcher**. The launcher will provide a native window, game presentation, reset/fullscreen, keyboard/gamepad input, paddle support and audio without requiring the main recompilation application. You will create and push the GitHub repository yourself; no GitHub sign-in is needed.
+- **Linux:** run **./build/game-launcher**.
+- **macOS:** open **build/game-launcher.app**.
+- **Windows:** run **build/Release/game-launcher.exe** (for the standard Visual Studio generator).
 
-The reusable launcher source and its game-runtime adapter API are in `templates/launcher/`. The actual recompiler/export command remains disabled until it can produce real native code and a verified standalone runtime; the template is not itself proof of a completed export workflow.
+The exported CMake project uses C++20 and fetches pinned SDL3 and Dear ImGui dependencies when suitable installed packages are not available. The first configure therefore needs Git and internet access unless those dependencies are already installed. More detailed platform instructions, optional installation commands, and troubleshooting are in [Building exported games](docs/BUILDING_EXPORTED_GAMES.md).
 
-## Build from source
+A successful compile proves that the generated source and launcher build; it does not by itself prove that the selected ROM completes real gameplay. Test the generated game with its intended controller, graphics, sound, reset behavior, and sustained play. Unknown native program counters stop with an error instead of switching to an interpreter.
 
-Requirements: CMake 3.24+, a C++20 compiler, Git, and internet access for the first GUI configure. CMake fetches pinned SDL3 and Dear ImGui sources for the GUI build.
+## Main GUI and CLI build
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build --config Release --parallel
-    ctest --test-dir build -C Release --output-on-failure
-    cmake --install build --prefix dist
+Requirements: CMake 3.24+, a C++20 compiler, Git, and internet access for the first GUI configure if SDL3 or other pinned dependencies are not installed.
 
-Build only the CLI without SDL3/ImGui:
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --prefix dist
+~~~
 
-    cmake -S . -B build-cli -DATARI2600_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
-    cmake --build build-cli --config Release --parallel
+Build only the headless CLI without SDL3 or Dear ImGui:
 
-## Development roadmap
+~~~sh
+cmake -S . -B build-cli -DATARI2600_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cli --config Release --parallel
+~~~
 
-The next gates are exact per-game testing, cycle and TIA validation against Stella, bank-switching mapper support as required, NTSC/PAL support, save states/debugging, native basic-block generation and the standalone project exporter.
+## Controls in the reference GUI
+
+The default keyboard mappings are arrow keys plus Space for joystick 1, and WASD plus F for joystick 2. Paddle keyboard controls use J/L, I/K, and the numeric keypad. The connected gamepad maps its D-pad and face buttons to joystick controls; analog stick axes can be assigned to the four paddle channels. Keyboard bindings, gamepad buttons, and paddle axes are remappable and saved locally.
+
+The machine models joystick directions through RIOT SWCHA and fire through TIA INPT4/INPT5. Paddle values are exposed through TIA INPT0-INPT3 as charge-time inputs after VBLANK discharge control. The current paddle model is approximate and must be tested with real paddle games.
+
+## Automatic GUI and CLI releases
+
+The GitHub Actions release workflow builds separate GUI and CLI downloads for Linux x86_64, Apple Silicon macOS, and Windows x64. Every push to main triggers version calculation and platform packaging; the GitHub Release is published only after the Linux, macOS, and Windows jobs succeed. Manual runs on main can select a patch, minor, or major bump, or provide an exact unused MAJOR.MINOR.PATCH version. See [Release and versioning workflow](docs/RELEASING.md).
+
+## Game compatibility and ROM rights
+
+Oink!, Barnstorming, Pitfall!, and Yars' Revenge are initial test targets, not certified compatible titles. A ROM being recognized, analyzed, compiled, or launched is not proof of stable gameplay. See [game compatibility status](docs/GAME_COMPATIBILITY.md).
+
+No commercial ROM images are distributed by this repository or its releases. The generated cartridge data is embedded in C++ source; generated code and data may still be copyrighted. Users must have the required rights before sharing or publishing an exported project.
+
+## Further documentation
+
+- [Features and roadmap](docs/FEATURES.md)
+- [Development status](docs/DEVELOPMENT_STATUS.md)
+- [Native compilation architecture](docs/COMPILATION_ARCHITECTURE.md)
+- [Native generated-project pipeline](docs/NATIVE_PROJECT_PIPELINE.md)
+- [Exporting a game project](docs/PROJECT_EXPORT.md)
+- [Building exported games](docs/BUILDING_EXPORTED_GAMES.md)
+- [Release and versioning workflow](docs/RELEASING.md)
+- [6507 CPU reference](docs/CPU6507.md)
+- [Game compatibility targets](docs/GAME_COMPATIBILITY.md)
 
 References: [Stella](https://stella-emu.github.io/) · [Stella documentation](https://stella-emu.github.io/docs/).
-
-## ROM handling
-
-No commercial ROM files are distributed by this repository or its releases. Generated native code and extracted game assets may themselves be copyrighted; users need distribution rights before publishing exported projects.
