@@ -391,6 +391,145 @@ bool capture_screenshot(AppState& state) {
   return true;
 }
 
+
+std::filesystem::path save_state_path(const AppState& state,int slot) {
+  return state.preferences_file.parent_path()/("save-slot-"+std::to_string(slot)+".a26state");
+}
+
+bool save_game_state(AppState& state,int slot) {
+  if(!state.game||state.preferences_file.empty()) {
+    state.save_status="Save-state storage is unavailable for this installation.";
+    return false;
+  }
+  std::vector<std::uint8_t> bytes;
+  std::string error;
+  if(!state.game->save_state(bytes,error)) {
+    state.save_status="Save failed: "+error;
+    return false;
+  }
+  const auto destination=save_state_path(state,slot);
+  std::error_code ec;
+  std::filesystem::create_directories(destination.parent_path(),ec);
+  if(ec) {
+    state.save_status="Could not create save folder: "+ec.message();
+    return false;
+  }
+  const auto temporary=destination.string()+".tmp";
+  {
+    std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
+    if(!out) {
+      state.save_status="Could not open save-state file for writing.";
+      return false;
+    }
+    out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if(!out) {
+      state.save_status="Failed while writing save-state file.";
+      std::filesystem::remove(temporary,ec);
+      return false;
+    }
+  }
+  std::filesystem::rename(temporary,destination,ec);
+  if(ec) {
+    std::error_code remove_error;
+    std::filesystem::remove(destination,remove_error);
+    ec.clear();
+    std::filesystem::rename(temporary,destination,ec);
+  }
+  if(ec) {
+    state.save_status="Could not finalize save-state file: "+ec.message();
+    std::filesystem::remove(temporary,ec);
+    return false;
+  }
+  state.save_status="Saved slot "+std::to_string(slot)+".";
+  return true;
+}
+
+bool load_game_state(AppState& state,int slot) {
+  if(!state.game||state.preferences_file.empty()) {
+    state.save_status="Save-state storage is unavailable for this installation.";
+    return false;
+  }
+  const auto source=save_state_path(state,slot);
+  std::error_code ec;
+  const auto size=std::filesystem::file_size(source,ec);
+  if(ec||size==0||size>2ULL*1024ULL*1024ULL) {
+    state.save_status="Save slot "+std::to_string(slot)+" is missing or invalid.";
+    return false;
+  }
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+  std::ifstream in(source,std::ios::binary);
+  if(!in) {
+    state.save_status="Could not open save slot "+std::to_string(slot)+".";
+    return false;
+  }
+  in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+  if(!in) {
+    state.save_status="Could not read save slot "+std::to_string(slot)+".";
+    return false;
+  }
+  std::string error;
+  if(!state.game->load_state(bytes,error)) {
+    state.save_status="Load failed: "+error;
+    return false;
+  }
+  state.recording=false;
+  state.replaying=false;
+  state.rewind_history.clear();
+  state.rewind_bytes=0;
+  state.processed_frame_stamp=~std::uint64_t{0};
+  state.options_open=false;
+  state.paused=false;
+  state.game_started=true;
+  state.last_playtime_tick_ns=SDL_GetTicksNS();
+  state.save_status="Loaded slot "+std::to_string(slot)+".";
+  return true;
+}
+
+void trim_rewind_history(AppState& state) {
+  const auto max_frames=static_cast<std::size_t>(state.settings.rewind_seconds)*60U;
+  constexpr std::size_t max_bytes=64U*1024U*1024U;
+  while(!state.rewind_history.empty()&&
+        (state.rewind_history.size()>max_frames||state.rewind_bytes>max_bytes)) {
+    state.rewind_bytes-=state.rewind_history.front().size();
+    state.rewind_history.pop_front();
+  }
+}
+
+void store_rewind_snapshot(AppState& state) {
+  if(!state.game) return;
+  std::vector<std::uint8_t> snapshot;
+  std::string error;
+  if(!state.game->save_state(snapshot,error)) {
+    state.rewind_status="Rewind unavailable: "+error;
+    return;
+  }
+  state.rewind_bytes+=snapshot.size();
+  state.rewind_history.push_back(std::move(snapshot));
+  trim_rewind_history(state);
+  state.rewind_status="Rewind buffer: "+std::to_string(state.rewind_history.size())+" frames.";
+}
+
+bool rewind_one_frame(AppState& state) {
+  if(state.rewind_history.empty()) {
+    state.rewind_status="Rewind buffer is empty.";
+    return false;
+  }
+  std::string error;
+  const auto& snapshot=state.rewind_history.back();
+  if(!state.game->load_state(snapshot,error)) {
+    state.rewind_status="Rewind restore failed: "+error;
+    return false;
+  }
+  state.rewind_bytes-=snapshot.size();
+  state.rewind_history.pop_back();
+  if(state.total_frames>0) --state.total_frames;
+  state.processed_frame_stamp=~std::uint64_t{0};
+  state.last_playtime_tick_ns=SDL_GetTicksNS();
+  state.rewind_status="Rewinding... "+std::to_string(state.rewind_history.size())+" frames remain.";
+  return true;
+}
+
 void update_session_stats(AppState& state) {
   ++state.total_frames;
   ++state.stats_window_frames;
@@ -430,6 +569,7 @@ void run_emulated_frame(AppState& state,SDL_AudioStream* audio) {
       state.replay_status="Recording reached the one-million-frame limit and was saved.";
     }
   }
+  if(!state.replaying) store_rewind_snapshot(state);
   state.game->run_frame(input);
   update_session_stats(state);
   advance_reset_sequence(state);
@@ -468,6 +608,10 @@ void request_console_reset(AppState& state) {
 void restart_game(AppState& state) {
   if (!state.game) return;
   state.game->reset();
+  state.rewind_history.clear();
+  state.rewind_bytes=0;
+  state.rewind_held=false;
+  state.processed_frame_stamp=~std::uint64_t{0};
   if (state.recording) save_input_replay(state);
   state.recording=false;
   state.replaying=false;
@@ -598,6 +742,11 @@ recomp::InputState make_input(AppState& state) {
       action_down(state,7,keys)||axis_negative(axis(SDL_GAMEPAD_AXIS_RIGHTX),deadzone),
       action_down(state,8,keys)||axis_positive(axis(SDL_GAMEPAD_AXIS_RIGHTX),deadzone),
       action_down(state,9,keys)};
+  if(state.settings.turbo_fire&&(state.total_frames%4U)>=2U) {
+    p0.fire=false;
+    p1.fire=false;
+  }
+  input.difficulty_b=state.settings.difficulty_b;
   if(state.gamepad) {
     for(std::size_t i=0;i<state.settings.paddle_axes.size();++i) {
       const auto selected=state.settings.paddle_axes[i];
