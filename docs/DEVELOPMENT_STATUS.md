@@ -1,56 +1,52 @@
-# Development status and release gates
+# Development status and validation gates
+
+This file describes the current repository implementation. It separates features that are implemented and tested synthetically from claims that require real-game validation.
 
 ## Implemented on main
 
-- Cross-platform CMake targets for the GUI, headless CLI, shared core, and tests.
-- Raw 2 KiB / 4 KiB linear cartridge loading, reset-vector extraction, and SHA-256 identification.
-- CLI commands: help, info, validate, hash, and initial run command with frame and screenshot options.
-- GUI cartridge picker, Play/Pause, Reset, Step Frame, CPU register display, controls remapping panel, local control preferences, keyboard input and SDL gamepad button/axis input.
-- Keyboard bindings for both joystick ports and four keyboard-adjustable paddles; gamepad button bindings for both joystick ports; configurable gamepad axis selection for four paddles.
-- Distinct digital joystick path through RIOT SWCHA and TIA fire inputs; analog paddle path through TIA INPT0-INPT3 charge-time behavior plus paddle fire.
-- Documented NMOS 6502 instruction metadata and reference interpreter used for 6507 bring-up, with instruction-relative bus events and cycle counter.
-- Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, indirect/dynamic exit diagnostics and JSON reports.
-- First native C++ code generator: emits a dispatcher and compile-time-specialized native instruction calls for every statically discovered block.
-- Native-only frame execution API: it dispatches generated native blocks and fails closed on a missing block; it never calls the interpreter instruction stepper.
-- CLI `recompile <rom> --output-dir <folder>` emits the native dispatcher source/header, cartridge data source/header, and a game-entry adapter for the standalone launcher.
-- CI end-to-end native project check: creates an original synthetic cartridge, invokes the real CLI generator, compiles the five emitted files, instantiates the generated `recomp::Game` and runs native frames.
-- Initial 13-bit Atari memory decoder with RIOT 128-byte RAM, port direction/latches, and timer registers.
-- Initial TIA beam/raster renderer, player/missile/playfield/ball register model, collision latches, joystick fire input and color output.
-- Initial two-channel TIA audio register model, approximate waveform generator, 48 kHz sample queue, and SDL playback stream.
-- Synthetic end-to-end tests for full frame rendering, TIA audio samples, joystick SWCHA input and paddle INPT0 charge timing.
-- A small standalone SDL3 launcher template and a versioned generated-game adapter API in `templates/launcher/`. The exporter is not yet wired to copy/generate this template.
+- Cross-platform CMake build for the shared core, GUI, headless CLI, and test targets.
+- Raw 2 KiB and 4 KiB linear cartridge loading, reset-vector extraction, metadata inspection, and SHA-256 identification.
+- CLI commands for help, info, validate, hash, static analyze/JSON report, disassemble, native recompile, standalone project export, and the reference run harness.
+- GUI cartridge picker, reference preview, Play/Pause, Reset, Step Frame, CPU state, remappable keyboard/gamepad controls, paddle mapping, and locally saved control preferences.
+- Joystick and paddle input paths in the reference machine, including RIOT SWCHA, TIA INPT0-INPT5, and synthetic tests for joystick and paddle reads.
+- Documented 6507/NMOS 6502 instruction metadata and a reference interpreter with instruction-relative bus events and cycle counter.
+- Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, dynamic-exit diagnostics, and JSON reports.
+- First native C++ generator: PC-addressed block dispatcher, generated native instruction calls, cartridge data source/header, and game-entry adapter.
+- Native-only generated frame execution. The generated game dispatches native blocks and fails closed on a missing block; it does not use the reference interpreter as its opcode execution loop.
+- Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources, required runtime sources/headers, standalone launcher, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
+- Export destination protection: an existing project folder is not overwritten.
+- Exported launcher options for integer scaling, nearest/smooth filtering, scanlines, fullscreen, audio mute/volume, keyboard/gamepad remapping, four paddle axes, reset, pause, and frame stepping.
+- CMake install resources for both the GUI application and headless CLI so the exporter templates/runtime files are available in installed packages.
+- Automated synthetic native-project tests that invoke the real generator and exporter, compile the emitted game/launcher project, and run its startup test.
+- CI builds and tests on Ubuntu 24.04, macOS 26 Apple Silicon, and Windows 2022.
+
+## Release workflow
+
+The main repository has a separate GUI/CLI release workflow. It calculates semantic versions from existing vMAJOR.MINOR.PATCH tags, builds GUI and CLI downloads for Linux x86_64, Apple Silicon macOS, and Windows x64, generates SHA-256 checksums, and publishes only after all platform packaging jobs succeed. See [Release and versioning workflow](RELEASING.md).
 
 ## Known limitations
 
-- The current paddle capacitor timing/charge model is a starting approximation and has not yet been compared with a real paddle test ROM or Stella traces.
-- TIA audio control modes and sample timing are approximate and need reference waveform validation.
-- TIA colors are approximate; object copies, HMOVE, blanking, VSYNC, collision timing and other edge cases need reference validation.
-- RIOT ports/timer behavior is an initial implementation and needs hardware trace validation.
-- No NTSC/PAL auto-detection or PAL timing; current frame scheduler is fixed at 262 lines.
-- Undocumented opcodes are reported as unsupported; no bank-switched cartridge mappers.
-- No external 6502 functional suite or Stella differential test has been run against this implementation.
-- No keypad or real paddle-dial hardware interface has been validated. Paddle input currently accepts gamepad axes and keyboard adjustments.
-- Native source folder exporter is implemented in the shared core and wired to GUI and CLI. It assembles generated native sources/data, runtime source/header closure, SDL3 + Dear ImGui launcher, build workflow, manifest, analysis, source map, symbols CSV and compatibility reports. Existing destinations are protected from overwrite.
-- Standalone launcher options include integer scaling, smooth/nearest filtering, scanlines, fullscreen, audio mute/volume, keyboard/gamepad remapping and four paddle-axis mappings. Preferences are saved per generated game.
-- ZIP packaging, on-demand native compilation for unresolved/dynamic blocks, full launcher configuration/options, advanced debugger, save states, rewind and release packaging are not implemented.
-- The new synthetic native-project check does not certify commercial-game compatibility.
-- The generated adapter embeds cartridge read-data as a C++ array (not a separate .a26 file); this remains potentially copyrighted material.
-- Exported runtime is now separated from the workbench interpreter: it includes `cpu_state.hpp` but excludes `cpu6507.hpp` and `cpu6507.cpp`. The reference stepping path is in a separate `machine_reference.cpp` compiled only into the main workbench.
-- The first code generator only covers statically discovered documented opcodes; generated Oink! code has not yet passed a host compiler or gameplay test.
-- The reference interpreter is a development test oracle only and is not the intended exported game execution model.
+- The loader supports raw 2 KiB and 4 KiB linear images only. Bank-switching mapper support is not implemented.
+- The native generator covers statically discovered documented opcodes. Reachable unsupported opcodes or incomplete static analysis cause generation to be rejected.
+- Unknown or dynamically reached program counters without generated blocks cause an explicit runtime error. There is no interpreter fallback or on-demand native compilation.
+- Static analysis may miss computed, overlapping, return, or data-dependent control-flow paths.
+- The current machine profile is NTSC-only, with a fixed 262-line frame schedule. PAL auto-detection/timing is not implemented.
+- TIA colors, object copies/priority, HMOVE, blanking, VSYNC edge cases, collision timing, audio control modes, and RIOT timer/port details still need validation against trusted traces and Stella.
+- Paddle capacitor timing is an approximation; physical paddle hardware and keypad input have not been validated.
+- Synthetic tests do not certify any specific commercial game as playable.
+- Save states, rewind, advanced debugger/profiler functionality, ZIP export, and dynamic block compilation are not implemented.
 
 ## Game targets
 
-Oink!, Barnstorming, Pitfall!, and Yars' Revenge are test targets, not certified compatible. Oink! is a 4,096-byte user-supplied image and its SHA-256 is recorded in GAME_COMPATIBILITY.md. It has not yet passed an actual sustained game session in this repository.
+Oink!, Barnstorming, Pitfall!, and Yars' Revenge are the initial test targets. Their inclusion in this list is not a compatibility guarantee. See [GAME_COMPATIBILITY.md](GAME_COMPATIBILITY.md) for the current title-by-title status and test ROM record.
 
 ## Next validation sequence
 
-1. Run Oink! and record startup, unsupported opcode, raster, sound and input behavior.
-2. Compare CPU, RIOT and TIA timing against known-good reference tests and Stella.
-3. Test one joystick game and one paddle game with their exact ROM hashes; validate all four paddle channels and fire inputs.
-4. Add undocumented instructions and mapper support as demanded by the actual four ROMs.
-5. Improve NTSC/PAL timing, TIA object priority and playfield edge cases.
-6. Wire native basic-block recompilation to the standalone game API and copy the launcher template into real folder/ZIP exports.
-7. Verify generated launcher builds and runs independently on Windows, macOS and Linux, then package the main application.
+1. Test each exact ROM image and record its hash, startup result, and any unsupported opcodes or native exits.
+2. Compare CPU, RIOT, and TIA timing against trusted reference tests and Stella.
+3. Validate joystick and paddle controls using representative titles and their expected controller types.
+4. Add mapper and opcode support based on real title analysis.
+5. Improve NTSC/PAL support, TIA object behavior, audio fidelity, and hardware timing.
+6. Test exported executables independently on Windows, macOS, and Linux, including sustained gameplay, reset, video, audio, and controls.
 
-No game should be marked playable or verified solely because it loads, advances one frame, or produces a screenshot.
+Do not mark a game playable solely because it loads, analyzes, compiles, starts, advances one frame, or passes a synthetic test.
