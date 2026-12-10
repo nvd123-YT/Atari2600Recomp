@@ -37,6 +37,43 @@ int main() {
   assert(!std::filesystem::exists(result.project_directory/"include/atari2600/cpu6507.hpp"));
   assert(!std::filesystem::exists(result.project_directory/"src/runtime/cpu6507.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomp-manifest.json"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"recomplauncher.json"));
+  assert(std::filesystem::is_regular_file(result.project_directory/".github/workflows/build.yml"));
+  {
+    std::ifstream launcher_config(result.project_directory/"recomplauncher.json",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(launcher_config)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("https://recomplauncher.com/schema/recomplauncher.json")!=std::string::npos);
+    assert(contents.find("\"id\": \"game\"")!=std::string::npos);
+    assert(contents.find("--rom={input:game}")!=std::string::npos);
+    assert(contents.find("--user-dir={data}/user")!=std::string::npos);
+    assert(contents.find("autosave_interval")!=std::string::npos);
+    assert(contents.find("scanline_strength")!=std::string::npos);
+    assert(contents.find("deadzone")!=std::string::npos);
+    assert(contents.find("auto-resume.a26state")!=std::string::npos);
+  }
+  {
+    std::ifstream workflow(result.project_directory/".github/workflows/build.yml",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(workflow)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("Synthetic-Game-Recomp Build and Release")!=std::string::npos);
+    assert(contents.find("vMAJOR.MINOR format")!=std::string::npos);
+    assert(contents.find("linuxdeploy")!=std::string::npos);
+    assert(contents.find("macos-15")!=std::string::npos);
+    assert(contents.find("windows-2025")!=std::string::npos);
+    assert(contents.find("SHA256SUMS.txt")!=std::string::npos);
+    assert(contents.find("gh release create")!=std::string::npos);
+  }
+  {
+    std::ifstream launcher(result.project_directory/"launcher/launcher_main.cpp",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(launcher)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("--user-dir")!=std::string::npos);
+    assert(contents.find("--autosave-interval=")!=std::string::npos);
+    assert(contents.find("save_auto_state")!=std::string::npos);
+    assert(contents.find("append_session_log")!=std::string::npos);
+    assert(contents.find("draw_input_overlay")!=std::string::npos);
+  }
   assert(std::filesystem::is_regular_file(result.project_directory/"tests/native_startup.cpp"));
   assert(std::filesystem::is_regular_file(
       result.project_directory/"include/launcher/session_tools.hpp"));
@@ -55,6 +92,9 @@ int main() {
                                 std::istreambuf_iterator<char>());
     assert(contents.find("F5 starts/stops input recording")!=std::string::npos);
     assert(contents.find("F12 captures a BMP screenshot")!=std::string::npos);
+    assert(contents.find("F10 toggles the live joystick/paddle input monitor")!=std::string::npos);
+    assert(contents.find("Auto-save/resume writes a separate checksummed state")!=std::string::npos);
+    assert(contents.find("recomplauncher.json requests the matching user-owned ROM")!=std::string::npos);
     assert(contents.find("ROM file is required at first launch")!=std::string::npos);
   }
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));
