@@ -40,9 +40,12 @@ Every newly exported game includes the standalone launcher features below:
 - **Control tools:** keyboard/gamepad remapping, raw joystick support, live two-player joystick/paddle monitor, adjustable analog deadzone, and independent paddle-axis inversion.
 - **Session tools:** pause/resume, single-frame stepping, automatic pause when the game window loses focus, persistent per-game configuration, and cumulative playtime.
 - **Speed and diagnostics:** adjustable 0.25x–4x slow motion/fast-forward, an FPS/frame-count overlay, and live RIOT SWCHA/SWCHB plus RESET/SELECT read counters. Audio is muted away from normal speed to avoid delayed playback.
-- **Capture and replay:** one-key or menu BMP screenshots, plus input recording and replay. Recordings preserve joystick, paddle, fire, RESET, SELECT, and COLOR input per frame and are saved separately for each exported game.
+- **Capture and replay:** BMP screenshots and input recording/replay. Recordings preserve joystick, paddle, fire, RESET, SELECT, COLOR, and both difficulty switches per frame.
+- **Graphics:** live brightness, contrast, saturation, original/grayscale/amber/green/cool palettes, adjustable scanline strength, integer scaling, filtering, and optional phosphor persistence. These effects are launcher-side and do not alter emulated hardware or the original framebuffer.
+- **Save states and rewind:** three persistent per-game save slots with ROM-identity and integrity checks; hold F9 to rewind one emulated frame at a time. The in-memory rewind buffer is configurable from 1–8 seconds and bounded to 64 MiB.
+- **Gameplay helpers:** always-visible P1/P2 difficulty A/B switch controls, optional turbo fire, quick save/load, frame stepping, and the existing pause/reset/mode controls.
 
-These are launcher/runtime features shared by exported projects. They do not add save states or rewind: those require serializing the emulated machine's full hardware state and are not advertised as available.
+All of these are launcher/runtime capabilities shared by newly exported projects. Save states restore the machine snapshot (CPU, RIOT/TIA state, RAM, timing, controller/switch state, and framebuffer); they do not depend on replaying a recorded input file.
 
 The exporter currently produces a folder, not a ZIP or a prebuilt executable. The native runtime stops on an unknown program counter; on-demand native compilation is not yet implemented.
 
@@ -60,4 +63,4 @@ CI builds and tests the workbench on Linux, macOS, and Windows. Synthetic native
 - TIA colors, object priority/copies, HMOVE, blanking, collision timing, audio modes, and RIOT details need further reference validation.
 - Paddle charge timing is approximate and has not been validated against all real paddle titles.
 - Real-game sustained play tests are required for every compatibility claim.
-- Save states, rewind, advanced debugger/profiler tools, automatic dynamic block compilation, and ZIP export remain future work.
+- Advanced debugger/profiler tools, automatic dynamic block compilation, and ZIP export remain future work.

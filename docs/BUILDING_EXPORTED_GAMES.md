@@ -98,15 +98,18 @@ The standalone launcher provides these controls and tools:
 | F3 | Toggle the performance/input diagnostics overlay |
 | F5 | Start input recording, or stop and save the current recording |
 | F6 | Replay the last saved input session |
+| F7 | Quick-save to the selected slot |
+| F8 | Load the selected save slot |
+| Hold F9 | Rewind one emulated frame per tick |
 | F11 | Toggle fullscreen |
 | F12 | Capture a BMP screenshot |
 | Tab | Pulse the Atari SELECT/MODE switch |
 
-The in-game HUD also keeps RESET, MODE, PAUSE/RESUME, and SHOT buttons visible during play. The Options screen includes keyboard/gamepad remapping, a live joystick/paddle tester, analog deadzone, per-paddle inversion, integer scaling, filtering, scanlines, volume, slow motion/fast-forward, pause-on-focus-loss, playtime, input recording/replay, and screenshot capture.
+The in-game HUD keeps RESET, MODE, P1 difficulty A/B, P2 difficulty A/B, SAVE, LOAD, PAUSE/RESUME, and SHOT controls visible during play. Difficulty switches map to the Atari SWCHB hardware bits and are provided by the common generated launcher for every exported title. The Options screen includes keyboard/gamepad remapping, a live joystick/paddle tester, analog deadzone, per-paddle inversion, brightness, contrast, saturation, palette presets, scanline strength, phosphor persistence, volume, slow motion/fast-forward, pause-on-focus-loss, turbo fire, playtime, input recording/replay, and screenshot capture.
 
-Screenshots are stored as numbered BMP files in the game's application-data screenshots directory. The last input replay is stored as last-session.rpl in that game's application-data directory. Each game's settings, replay, and screenshots are kept separately. Replays store controller/switch input per frame, not video or audio. Starting a replay resets the generated game and re-applies the recorded input sequence. Recording starts from a fresh game reset so the replay has a consistent starting point.
+Screenshots are stored as numbered BMP files in the game's application-data screenshots directory. The last input replay is stored as last-session.rpl. Three save slots are stored as save-slot-1.a26state through save-slot-3.a26state in the same per-game application-data folder. Save files are checksummed and bound to the exact ROM SHA-256; invalid, damaged, or wrong-game snapshots are rejected. A snapshot includes CPU, RAM, TIA/RIOT registers and timing, controller/switch state, and the framebuffer. Rewind stores full pre-frame snapshots in memory, defaults to two seconds, can be configured up to eight seconds, and is capped at 64 MiB. Replays store input per frame rather than video/audio; starting a replay resets the game before reapplying the recorded input sequence.
 
-The performance overlay shows measured game FPS, speed multiplier, total frames, bus-port read counts, RESET/SELECT switch-read counts, and recording/replay state. Fast-forward/slow-motion automatically mutes audio; normal speed uses the configured audio settings.
+The performance overlay shows measured game FPS, speed multiplier, total frames, bus-port read counts, RESET/SELECT switch-read counts, and recording/replay state. Fast-forward/slow-motion automatically mutes audio; normal speed uses the configured audio settings. Hold F9 to rewind while playing; F7/F8 and the HUD SAVE/LOAD buttons use the selected slot. F5/F6 record and replay sessions.
 
 ## 8. Compatibility limits and troubleshooting
 

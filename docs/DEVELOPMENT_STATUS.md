@@ -15,7 +15,8 @@ This file describes the current repository implementation. It separates features
 - Native-only generated frame execution. The generated game dispatches native blocks and fails closed on a missing block; it does not use the reference interpreter as its opcode execution loop.
 - Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources, required runtime sources/headers, standalone launcher, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
 - Export destination protection: an existing project folder is not overwritten.
-- Exported launcher options for integer scaling, nearest/smooth filtering, scanlines, fullscreen, audio mute/volume, keyboard/gamepad remapping, four paddle axes, reset, pause, and frame stepping.
+- Exported launcher options for integer scaling, nearest/smooth filtering, brightness/contrast/saturation, palette presets, scanline strength, phosphor persistence, fullscreen, audio mute/volume, keyboard/gamepad remapping, four paddle axes, reset, pause, frame stepping, turbo fire, and per-player difficulty switches.
+- Per-game save states (three disk slots with ROM identity and checksum validation) and in-memory frame rewind with a configurable history window capped at 64 MiB.
 - CMake install resources for both the GUI application and headless CLI so the exporter templates/runtime files are available in installed packages.
 - Automated synthetic native-project tests that invoke the real generator and exporter, compile the emitted game/launcher project, and run its startup test.
 - CI builds and tests on Ubuntu 24.04, macOS 26 Apple Silicon, and Windows 2022.
@@ -37,7 +38,7 @@ The main repository has a separate GUI/CLI release workflow. It calculates seman
 - TIA colors, object copies/priority, HMOVE, blanking, VSYNC edge cases, collision timing, audio control modes, and RIOT timer/port details still need validation against trusted traces and Stella.
 - Paddle capacitor timing is an approximation; physical paddle hardware and keypad input have not been validated.
 - Synthetic tests do not certify any specific commercial game as playable.
-- Save states, rewind, advanced debugger/profiler functionality, ZIP export, and dynamic block compilation are not implemented.
+- Advanced debugger/profiler functionality, ZIP export, and dynamic block compilation are not implemented.
 
 ## Game targets
 
