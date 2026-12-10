@@ -1493,7 +1493,10 @@ void draw_options(AppState& state) {
       }
       ImGui::TextDisabled("Windowed presets go from 320 x 240 to 8K UHD. Fullscreen requests the exact monitor mode when available.");
       if(!state.video_status.empty()) ImGui::TextWrapped("%s",state.video_status.c_str());
-      if(ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) save_settings(state);
+      if(ImGui::Checkbox("Integer scaling",&state.settings.integer_scale)) {
+        if(!state.settings.integer_scale) state.settings.upscale_mode=0;
+        save_settings(state);
+      }
       if(ImGui::Combo("Pixel upscale factor",&state.settings.upscale_mode,kUpscaleLabels)) {
         state.settings.integer_scale=true;
         state.settings.linear_filter=false;
@@ -2115,7 +2118,11 @@ int main(int argc,char** argv) {
   if(speed_override_set) state.settings.speed_multiplier=speed_override;
   if(palette_override_set) state.settings.palette_mode=palette_override;
   if(resolution_override>=0) state.settings.resolution_mode=resolution_override;
-  if(upscale_override>=0) state.settings.upscale_mode=upscale_override;
+  if(upscale_override>=0) {
+    state.settings.upscale_mode=upscale_override;
+    state.settings.integer_scale=true;
+    state.settings.linear_filter=false;
+  }
   save_settings(state);
   if(!requested_rom.empty()) (void)load_rom_path(state,requested_rom);
   else {
