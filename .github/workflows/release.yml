@@ -47,8 +47,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          semver_re='^[0-9]+\\.[0-9]+\\.[0-9]+$'
-          override="${VERSION_OVERRIDE:-}"
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+$'
+          override="$VERSION_OVERRIDE"
 
           if [[ -n "$override" ]]; then
             if [[ ! "$override" =~ $semver_re ]]; then
@@ -58,23 +58,23 @@ jobs:
             version="$override"
             echo "Using explicitly requested version $version."
           else
-            latest_tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            latest_tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
 
             if [[ -z "$latest_tag" ]]; then
               # The first release adopts the version already declared by CMake.
-              version="$(sed -nE 's/^project\\(Atari2600Recomp VERSION ([0-9]+\\.[0-9]+\\.[0-9]+).*/\\1/p' CMakeLists.txt | head -n 1)"
+              version="$(sed -nE 's/^project\(Atari2600Recomp VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n 1)"
               if [[ -z "$version" ]]; then
                 version="0.2.0"
               fi
               echo "No previous release tag found; using the project baseline $version."
             else
-              latest="${latest_tag#v}"
+              latest="$(printf '%s' "$latest_tag" | cut -c 2-)"
               IFS='.' read -r major minor patch <<< "$latest"
               major=$((10#$major))
               minor=$((10#$minor))
               patch=$((10#$patch))
 
-              case "${BUMP_TYPE:-patch}" in
+              case "$BUMP_TYPE" in
                 major)
                   major=$((major + 1))
                   minor=0
@@ -121,12 +121,12 @@ jobs:
       - name: Install Linux desktop build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \\
-            libasound2-dev libdbus-1-dev libdecor-0-dev libdrm-dev \\
-            libegl1-mesa-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \\
-            libibus-1.0-dev libpipewire-0.3-dev libpulse-dev libudev-dev \\
-            libwayland-dev libx11-dev libxext-dev libxfixes-dev \\
-            libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev \\
+          sudo apt-get install -y \
+            libasound2-dev libdbus-1-dev libdecor-0-dev libdrm-dev \
+            libegl1-mesa-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
+            libibus-1.0-dev libpipewire-0.3-dev libpulse-dev libudev-dev \
+            libwayland-dev libx11-dev libxext-dev libxfixes-dev \
+            libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev \
             libxss-dev libxcursor-dev
 
       - name: Configure, build, and test GUI
@@ -140,12 +140,10 @@ jobs:
           set -euo pipefail
           cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release -DATARI2600_BUILD_GUI=OFF -DATARI2600_BUILD_TESTS=OFF
           cmake --build build-cli --config Release --parallel 2
-          mkdir -p stage-gui stage-cli dist
+          mkdir -p dist
           cmake --install build-gui --prefix "$RUNNER_TEMP/atari-gui"
           cmake --install build-cli --prefix "$RUNNER_TEMP/atari-cli"
-          cp -a "$RUNNER_TEMP/atari-gui/." stage-gui/
-          cp -a "$RUNNER_TEMP/atari-cli/." stage-cli/
-          stage-cli/bin/atari2600-cli help
+          "$RUNNER_TEMP/atari-cli/bin/atari2600-cli" help
 
       - name: Verify relocated CLI project export
         run: |
@@ -163,7 +161,7 @@ jobs:
         run: |
           set -euo pipefail
           APPDIR="$RUNNER_TEMP/Atari2600Recomp.AppDir"
-          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \\
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \
             "$APPDIR/usr/share/icons/hicolor/scalable/apps" dist/cli-package/bin
 
           cp "$RUNNER_TEMP/atari-gui/bin/atari2600-gui" "$APPDIR/usr/bin/atari2600-gui"
@@ -188,17 +186,17 @@ jobs:
           </svg>
           EOF
 
-          curl -fsSL --retry 3 \\
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \\
+          curl -fsSL --retry 3 \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
             -o "$RUNNER_TEMP/linuxdeploy.AppImage"
           chmod +x "$RUNNER_TEMP/linuxdeploy.AppImage"
           (
             cd dist
-            APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/linuxdeploy.AppImage" \\
-              --appdir "$APPDIR" \\
-              --executable "$APPDIR/usr/bin/atari2600-gui" \\
-              --desktop-file "$APPDIR/usr/share/applications/atari2600recomp.desktop" \\
-              --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/atari2600recomp.svg" \\
+            APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/linuxdeploy.AppImage" \
+              --appdir "$APPDIR" \
+              --executable "$APPDIR/usr/bin/atari2600-gui" \
+              --desktop-file "$APPDIR/usr/share/applications/atari2600recomp.desktop" \
+              --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/atari2600recomp.svg" \
               --output appimage
           )
           appimage="$(find dist -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
@@ -267,16 +265,16 @@ jobs:
             exit 1
           fi
 
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" \\
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" \
             "dist/Atari2600Recomp-v$VERSION-macos-arm64-GUI.zip"
-          hdiutil create -volname "Atari 2600 Recomp" \\
-            -srcfolder "$APP_PATH" -ov -format UDZO \\
+          hdiutil create -volname "Atari 2600 Recomp" \
+            -srcfolder "$APP_PATH" -ov -format UDZO \
             "dist/Atari2600Recomp-v$VERSION-macos-arm64-GUI.dmg"
 
           mkdir -p "$RUNNER_TEMP/atari-cli-package/bin" "$RUNNER_TEMP/atari-cli-package/share"
           cp "$RUNNER_TEMP/atari-cli/bin/atari2600-cli" "$RUNNER_TEMP/atari-cli-package/bin/"
           cp -a "$RUNNER_TEMP/atari-cli/share/atari2600recomp" "$RUNNER_TEMP/atari-cli-package/share/"
-          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/atari-cli-package" \\
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/atari-cli-package" \
             "dist/Atari2600Recomp-v$VERSION-macos-arm64-CLI.zip"
 
       - uses: actions/upload-artifact@v4
@@ -308,8 +306,8 @@ jobs:
           $guiStage = Join-Path $env:RUNNER_TEMP "atari-gui"
           $cliStage = Join-Path $env:RUNNER_TEMP "atari-cli"
           New-Item -ItemType Directory -Force -Path $guiStage, $cliStage, "dist" | Out-Null
-          cmake --install build-gui --config Release --prefix $guiStage
-          cmake --install build-cli --config Release --prefix $cliStage
+          cmake --install build-gui --config Release --prefix "$guiStage"
+          cmake --install build-cli --config Release --prefix "$cliStage"
           $cliExe = Join-Path $cliStage "bin/atari2600-cli.exe"
           if (-not (Test-Path $cliExe)) { throw "Installed CLI executable is missing: $cliExe" }
           & $cliExe help
@@ -374,15 +372,15 @@ jobs:
           notes="$(cat <<'EOF'
           Cross-platform Atari 2600 Recomp release.
 
-          Separate GUI and headless CLI downloads are provided for Linux, Apple Silicon macOS, and Windows x64. The CLI packages include the exporter templates and runtime resources required by the `export-project` command. The macOS GUI download includes both a DMG and ZIP.
+          Separate GUI and headless CLI downloads are provided for Linux, Apple Silicon macOS, and Windows x64. The CLI packages include the exporter templates and runtime resources required by the export-project command. The macOS GUI download includes both a DMG and ZIP.
 
           No commercial ROM files are included. Users must provide their own legally obtained ROM images. This is an experimental recompiler; successful build and synthetic tests do not certify compatibility with every Atari 2600 game.
           EOF
           )"
-          gh release create "$TAG" release-assets/* \\
-            --repo "$GITHUB_REPOSITORY" \\
-            --title "Atari 2600 Recomp v$VERSION" \\
-            --notes "$notes" \\
-            --target "$GITHUB_SHA" \\
+          gh release create "$TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Atari 2600 Recomp v$VERSION" \
+            --notes "$notes" \
+            --target "$GITHUB_SHA" \
             --latest
           echo "Published $TAG with separate GUI and CLI packages." >> "$GITHUB_STEP_SUMMARY"
