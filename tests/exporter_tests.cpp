@@ -34,8 +34,9 @@ int main() {
   assert(std::filesystem::is_regular_file(result.project_directory/"src/generated/game_entry.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/machine.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"include/atari2600/cpu_state.hpp"));
-  assert(!std::filesystem::exists(result.project_directory/"include/atari2600/cpu6507.hpp"));
-  assert(!std::filesystem::exists(result.project_directory/"src/runtime/cpu6507.cpp"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"include/atari2600/cpu6507.hpp"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/cpu6507.cpp"));
+  assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/machine_reference.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomp-manifest.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomplauncher.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/".github/workflows/build.yml"));
