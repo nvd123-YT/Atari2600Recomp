@@ -34,6 +34,36 @@ void write_bus(atari2600::CpuBus& bus,std::uint64_t& cycle,
   bus.end_instruction(1);
   ++cycle;
 }
+void test_interpreter_honors_wsync() {
+  std::vector<std::uint8_t> rom(4096,0xea);
+  // F000: LDA #$00; STA WSYNC; LDA #$0E; STA COLUBK; JMP $F008.
+  const std::uint8_t program[] = {
+      0xa9,0x00,0x85,0x02,0xa9,0x0e,0x85,0x09,0x4c,0x08,0xf0
+  };
+  std::copy(std::begin(program),std::end(program),rom.begin());
+  rom[4092]=0x00;
+  rom[4093]=0xf0;
+  const auto parsed=atari2600::parse_cartridge(std::move(rom),"reference-wsync-timing");
+  assert(parsed);
+  atari2600::AtariMachine machine;
+  assert(machine.load(parsed.cartridge));
+
+  const auto load_a=machine.step_instruction();
+  assert(load_a.supported);
+  const auto wait_for_scanline=machine.step_instruction();
+  assert(wait_for_scanline.supported);
+  // Reset consumes seven cycles; LDA consumes two; STA WSYNC completes at
+  // cycle 12, then waits 64 cycles until the next 76-cycle scanline.
+  assert(machine.cpu_cycles()==76U);
+
+  const auto frame=machine.run_frame();
+  assert(frame.ok&&frame.frame_advanced);
+  const auto pixels=machine.framebuffer();
+  // The color write after WSYNC belongs to line 1, never the tail of line 0.
+  assert(pixels[20U]==0xff000000U);
+  assert(pixels[160U]==0xffecececU);
+}
+
 void test_console_switch_read_diagnostics() {
   std::vector<std::uint8_t> rom(4096,0xea);
   const std::uint8_t program[] = {
@@ -326,6 +356,7 @@ int main() {
   assert(slow_colored < 1000);
   assert(fast_paddle.paddle_position(0)==0);
   assert(slow_paddle.paddle_position(0)==255);
+  test_interpreter_honors_wsync();
   test_console_switch_read_diagnostics();
   test_f8_f6_bank_switch_hotspots();
   test_ntsc_palette_lookup();
