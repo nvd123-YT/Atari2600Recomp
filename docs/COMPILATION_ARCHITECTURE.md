@@ -4,7 +4,7 @@
 
 The intended game deliverable is native host code generated from the cartridge program, built into an independent game project, and started through that project's own launcher.
 
-The interpreter/test harness is a development reference tool. It exercises 6507 instruction semantics and hardware behavior during bring-up and differential testing. The generated game runtime uses a separate CPU state/bus interface and does not execute cartridge opcodes through the reference interpreter.
+The reference interpreter is used for bring-up and differential tests, and as a safety net in exported games. Generated native blocks remain the normal fast path; when a computed return, indirect target, or RAM-resident routine reaches an address without a generated block, the runtime executes one reference instruction and then tries native dispatch again.
 
 ## Compilation and export pipeline
 
@@ -12,9 +12,9 @@ The interpreter/test harness is a development reference tool. It exercises 6507 
 2. **Decode reachable code.** Disassemble the reset entry and reachable control flow, identify instruction boundaries, branches, calls, returns, indirect jumps, and possible overlapping/data regions.
 3. **Build the control-flow graph.** Discover basic blocks and known edges. Mark uncertain exits explicitly; do not assume indirect jumps, computed returns, or self-modifying code are statically resolved.
 4. **Lift and specialize instructions.** Preserve register/flag semantics, memory accesses, timing, TIA/RIOT side effects, and original ROM addresses as source locations. The first backend emits compile-time-specialized C++ instruction calls for recovered blocks.
-5. **Translate blocks to native host source.** Generate a C++ PC dispatcher and a native case for each statically discovered basic block. Static branch/call targets become native dispatch edges; the ROM opcode stream is not interpreted in the exported game loop.
+5. **Translate blocks to native host source.** Generate a C++ PC dispatcher and a native case for each statically discovered basic block. Static branch/call targets become native dispatch edges. The generated runtime uses the reference interpreter only when the PC has no native block, then returns to native execution when possible.
 6. **Build the exported game.** The exporter assembles generated code/data, the required standalone runtime, the launcher, CMake build files, tests, and reports into a self-contained source folder. The user compiles that folder into a native host executable with CMake.
-7. **Handle unknown paths safely.** When execution reaches an unknown PC, the current runtime reports an error and stops. On-demand compilation of new blocks is not implemented; there is no silent interpreter fallback.
+7. **Handle unknown paths safely.** When execution reaches an unknown PC, the runtime executes one instruction through the reference CPU and retries native dispatch. On-demand compilation of new blocks is not implemented; unsupported instructions still report an explicit error.
 8. **Test and distribute the project.** Synthetic build/startup tests exercise the generated project. Real-game compatibility still requires per-ROM gameplay validation. Users can push the exported source folder to their own repository and use its included CI workflow.
 
 ## Role of the reference harness
@@ -25,7 +25,7 @@ The interpreter/test harness has a narrow purpose:
 - Provide reference state and traces for differential tests against generated native blocks.
 - Help diagnose translation and hardware-model bugs.
 
-It is not the intended play mode for exported games. The native code path must be tested against deterministic traces and real gameplay before a title can be called recompiled and playable.
+It is not the primary play mode for exported games. Exported games use native blocks first and the reference stepper only for dynamic paths. Both paths must be tested against deterministic traces and real gameplay before a title can be called recompiled and playable.
 
 ## Native block/runtime boundary
 
