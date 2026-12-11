@@ -83,8 +83,11 @@ int main() {
   }
   {
     std::ifstream launcher(result.project_directory/"launcher/launcher_main.cpp",std::ios::binary);
-    const std::string contents((std::istreambuf_iterator<char>(launcher)),
-                                std::istreambuf_iterator<char>());
+    std::string contents((std::istreambuf_iterator<char>(launcher)),
+                      std::istreambuf_iterator<char>());
+    // Git's Windows checkout may convert template files to CRLF. Normalize
+    // generated text before checking multi-line source fragments.
+    contents.erase(std::remove(contents.begin(),contents.end(),'\r'),contents.end());
     assert(contents.find("--user-dir")!=std::string::npos);
     assert(contents.find("--autosave-interval=")!=std::string::npos);
     assert(contents.find("--resolution=")!=std::string::npos);
