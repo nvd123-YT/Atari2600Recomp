@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string_view>
@@ -115,6 +116,13 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
     const auto [bank,start_pc]=worklist.back();
     worklist.pop_back();
     auto pc=start_pc;
+    // Track the two status flags that can be proven from immediate loads.
+    // This is intentionally conservative: any instruction whose N/Z result
+    // is not statically known invalidates the facts. Stores and flag-only
+    // operations preserve N/Z. It is enough to avoid decoding inline lookup
+    // tables that sit on a branch edge which is provably never taken.
+    std::optional<bool> known_zero;
+    std::optional<bool> known_negative;
 
     while(is_cartridge_address(pc)&&decoded.size()<instruction_limit) {
       const Location location{bank,pc};
@@ -195,6 +203,23 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
       analysis.mnemonic_counts[std::string(info.mnemonic)]++;
 
       if(info.conditional_branch) {
+        std::optional<bool> branch_taken;
+        if(info.mnemonic=="BEQ"&&known_zero.has_value())
+          branch_taken=*known_zero;
+        else if(info.mnemonic=="BNE"&&known_zero.has_value())
+          branch_taken=!*known_zero;
+        else if(info.mnemonic=="BMI"&&known_negative.has_value())
+          branch_taken=*known_negative;
+        else if(info.mnemonic=="BPL"&&known_negative.has_value())
+          branch_taken=!*known_negative;
+
+        if(branch_taken.has_value()) {
+          // Follow only the edge compatible with the proven flag value.
+          // The emitted native branch still evaluates flags at runtime; this
+          // only prevents treating its impossible edge as reachable ROM code.
+          pc=*branch_taken?instruction.branch_target:instruction.next_address;
+          continue;
+        }
         enqueue(bank,instruction.branch_target);
         enqueue(bank,instruction.next_address);
         break;
@@ -229,6 +254,29 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
           enqueue(instruction.bank_switch_to,instruction.next_address);
         }
         break;
+      }
+
+      // Transfer only facts that are guaranteed without reading mutable RAM.
+      // LDA/LDX/LDY immediate set N and Z exactly. Stores, stack pushes,
+      // NOP, TXS, and flag instructions leave N/Z unchanged. Everything else
+      // is conservatively treated as changing or obscuring these flags.
+      if((opcode==0xa9U||opcode==0xa2U||opcode==0xa0U)&&
+         info.addressing_mode=="immediate") {
+        known_zero=instruction.operand_low==0;
+        known_negative=(instruction.operand_low&0x80U)!=0;
+      } else {
+        const bool preserves_nz=
+            opcode==0x81U||opcode==0x85U||opcode==0x8dU||
+            opcode==0x91U||opcode==0x95U||opcode==0x99U||opcode==0x9dU||
+            opcode==0x84U||opcode==0x8cU||opcode==0x94U||
+            opcode==0x86U||opcode==0x8eU||opcode==0x96U||
+            opcode==0x08U||opcode==0x48U||opcode==0x18U||opcode==0x38U||
+            opcode==0x58U||opcode==0x78U||opcode==0xb8U||opcode==0xd8U||
+            opcode==0xf8U||opcode==0x9aU||opcode==0xeaU;
+        if(!preserves_nz) {
+          known_zero.reset();
+          known_negative.reset();
+        }
       }
       pc=instruction.next_address;
     }
