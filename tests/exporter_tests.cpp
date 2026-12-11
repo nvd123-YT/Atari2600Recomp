@@ -123,6 +123,7 @@ int main() {
     assert(contents.find("recomplauncher.json requests the matching user-owned ROM")!=std::string::npos);
     assert(contents.find("## RecompLauncher and automatic releases")!=std::string::npos);
     assert(contents.find("v1.0 initially")!=std::string::npos);
+    assert(contents.find("recomplauncher.json is attached as a standalone release asset")!=std::string::npos);
     assert(contents.find("ROM file is required at first launch")!=std::string::npos);
   }
   assert(std::filesystem::is_regular_file(result.project_directory/"reports/source-map.json"));
