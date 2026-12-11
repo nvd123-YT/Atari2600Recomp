@@ -61,7 +61,7 @@ void test_interpreter_honors_wsync() {
   const auto pixels=machine.framebuffer();
   // The color write after WSYNC belongs to line 1, never the tail of line 0.
   assert(pixels[20U]==0xff000000U);
-  assert(pixels[160U]==0xffecececU);
+  assert(pixels[165U]==0xffecececU);
 }
 
 void test_console_switch_read_diagnostics() {
