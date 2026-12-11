@@ -37,6 +37,13 @@ int main() {
   assert(std::filesystem::is_regular_file(result.project_directory/"include/atari2600/cpu6507.hpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/cpu6507.cpp"));
   assert(std::filesystem::is_regular_file(result.project_directory/"src/runtime/machine_reference.cpp"));
+  {
+    std::ifstream game_entry(result.project_directory/"src/generated/game_entry.cpp",std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(game_entry)),
+                                std::istreambuf_iterator<char>());
+    assert(contents.find("run_native_frame_with_fallback")!=std::string::npos);
+    assert(contents.find("error_.clear();")!=std::string::npos);
+  }
   assert(std::filesystem::is_regular_file(result.project_directory/"recomp-manifest.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/"recomplauncher.json"));
   assert(std::filesystem::is_regular_file(result.project_directory/".github/workflows/build.yml"));
