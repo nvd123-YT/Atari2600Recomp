@@ -863,8 +863,9 @@ MachineRunResult AtariMachine::run_native_frame_with_fallback(
     const auto step=step_instruction();
     if (!step.supported) {
       constexpr char hex[]="0123456789ABCDEF";
-      const std::string opcode_hex={
-          hex[(step.opcode>>4U)&0x0fU],hex[step.opcode&0x0fU]};
+      std::string opcode_hex;
+      opcode_hex.push_back(hex[(step.opcode>>4U)&0x0fU]);
+      opcode_hex.push_back(hex[step.opcode&0x0fU]);
       result.ok=false;
       result.error="Interpreter fallback encountered unsupported opcode $"+
           opcode_hex+" at PC "+format_cpu_address(step.instruction_address)+".";
