@@ -146,7 +146,10 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
         opcode==0x86U||opcode==0x8eU||opcode==0x96U||
         opcode==0x08U||opcode==0x48U||opcode==0x18U||opcode==0x38U||
         opcode==0x58U||opcode==0x78U||opcode==0xb8U||opcode==0xd8U||
-        opcode==0xf8U||opcode==0x9aU||opcode==0xeaU;
+        opcode==0xf8U||opcode==0x9aU||opcode==0xeaU||
+        opcode==0x10U||opcode==0x30U||opcode==0x50U||opcode==0x70U||
+        opcode==0x90U||opcode==0xb0U||opcode==0xd0U||opcode==0xf0U||
+        opcode==0x20U||opcode==0x4cU||opcode==0x6cU;
   };
 
   const auto banked=cartridge.mapper==CartridgeMapper::F8||
