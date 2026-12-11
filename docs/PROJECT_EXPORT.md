@@ -16,8 +16,10 @@ The CLI and GUI use the same exporter. The command accepts a raw 2 KiB or 4 KiB 
 
 1. Open a legally obtained supported ROM image.
 2. Choose **Export Native Project**.
-3. Select the parent folder in which the generated project should be created.
+3. In the **Save Native Game Project** destination dialog, choose the parent folder and confirm with **Save**. The exporter creates a game-named project folder inside that location.
 4. Open the newly created game folder and follow its README to compile the native executable.
+
+The destination is a folder chooser rather than a file picker because an export consists of many source files and subfolders. On macOS and SDL backends that support custom dialog prompts, the chooser is titled **Save Native Game Project** and its confirmation button says **Save**.
 
 The export is enabled only when native code generation succeeds. Static analysis or export success does not mean a title is gameplay-certified.
 
