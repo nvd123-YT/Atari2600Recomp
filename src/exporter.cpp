@@ -691,11 +691,14 @@ ProjectExportResult ProjectExporter::export_project(
     {"include/atari2600/cartridge.hpp","include/atari2600/cartridge.hpp"},
     {"include/atari2600/hash.hpp","include/atari2600/hash.hpp"},
     {"include/atari2600/cpu_state.hpp","include/atari2600/cpu_state.hpp"},
+    {"include/atari2600/cpu6507.hpp","include/atari2600/cpu6507.hpp"},
     {"include/atari2600/machine.hpp","include/atari2600/machine.hpp"},
     {"include/atari2600/native6507.hpp","include/atari2600/native6507.hpp"},
     {"src/cartridge.cpp","src/runtime/cartridge.cpp"},
     {"src/hash.cpp","src/runtime/hash.cpp"},
+    {"src/cpu6507.cpp","src/runtime/cpu6507.cpp"},
     {"src/machine.cpp","src/runtime/machine.cpp"},
+    {"src/machine_reference.cpp","src/runtime/machine_reference.cpp"},
     {"templates/launcher/launcher_main.cpp","launcher/launcher_main.cpp"},
     {"templates/launcher/include/launcher/game_api.hpp","include/launcher/game_api.hpp"},
     {"templates/launcher/tests/native_startup.cpp","tests/native_startup.cpp"},
@@ -756,7 +759,7 @@ ProjectExportResult ProjectExporter::export_project(
       !write("reports/compatibility.md",
           "Status: native code generated; real gameplay is not yet certified.\n"
           "Static analysis only covers reachable, statically resolved code paths.\n"
-          "Unknown native program counters fail closed; no interpreter fallback is included.\n")) {
+          "Static analysis misses dynamic targets; generated games use the reference CPU for unresolved program counters.\n")) {
     std::filesystem::remove_all(project,ec);
     result.project_directory.clear();
     return result;
