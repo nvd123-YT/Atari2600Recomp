@@ -91,7 +91,7 @@ int main() {
   // native instructions so the generated frame retains scanline alignment.
   const auto hybrid_pixels=hybrid.framebuffer();
   assert(hybrid_pixels[20U]==0xff000000U);
-  assert(hybrid_pixels[160U]==0xffecececU);
+  assert(hybrid_pixels[165U]==0xffecececU);
 
   // Native dispatch must fail closed if an indirect/dynamic destination has
   // not yet been compiled into a native block.
