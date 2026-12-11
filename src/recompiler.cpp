@@ -502,6 +502,7 @@ NativeCompileResult NativeRecompiler::generate_cpp(
              << "  void reset() override { if (is_loaded()) machine_.reset(); error_.clear(); }\n"
              << "  void run_frame(const recomp::InputState& input) override {\n"
              << "    if (!is_loaded()) return;\n"
+             << "    error_.clear();\n"
              << "    for (unsigned player=0;player<2;++player) {\n"
              << "      const auto& joy=input.joysticks[player];\n"
              << "      machine_.set_joystick(player,{joy.up,joy.down,joy.left,joy.right,joy.fire});\n"
