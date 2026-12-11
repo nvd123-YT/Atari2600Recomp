@@ -39,7 +39,7 @@ int main() {
   assert(native.game_data_header_source.find("kCartridgeBytes")==std::string::npos);
   assert(native.game_data_source.find("0x4E")==std::string::npos);
   assert(native.game_data_source.find("no cartridge bytes")!=std::string::npos);
-  assert(native.game_entry_source.find("run_native_frame")!=std::string::npos);
+  assert(native.game_entry_source.find("run_native_frame_with_fallback")!=std::string::npos);
   assert(native.game_entry_source.find("run_frame(const recomp::InputState&")!=std::string::npos);
   assert(native.game_entry_source.find("load_game_file")!=std::string::npos);
   assert(native.game_entry_source.find("is_loaded() const noexcept")!=std::string::npos);
@@ -61,6 +61,21 @@ int main() {
   const auto colored=std::count_if(pixels.begin(),pixels.end(),
       [](std::uint32_t pixel) { return pixel!=0xff000000U; });
   assert(colored>1000);
+
+  // A dynamic destination can execute through the reference CPU, then
+  // hand control back to the generated native dispatcher at a known block.
+  auto hybrid_cartridge=cartridge.cartridge;
+  hybrid_cartridge.rom[0x100]=0x4c; // JMP $F004 at the unanalysed $F100 entry.
+  hybrid_cartridge.rom[0x101]=0x04;
+  hybrid_cartridge.rom[0x102]=0xf0;
+  atari2600::AtariMachine hybrid;
+  assert(hybrid.load(std::move(hybrid_cartridge)));
+  hybrid.native_cpu_state().pc=0xf100;
+  const auto hybrid_result=hybrid.run_native_frame_with_fallback(
+      &execute_native_test_fixture);
+  assert(hybrid_result.ok&&hybrid_result.frame_advanced);
+  assert(hybrid_result.instructions>=3);
+  assert(hybrid.frame_count()==1);
 
   // Native dispatch must fail closed if an indirect/dynamic destination has
   // not yet been compiled into a native block.
