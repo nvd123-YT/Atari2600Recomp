@@ -21,10 +21,12 @@ int main() {
 
   const auto analysis=atari2600::RomAnalyzer::analyze(loaded.cartridge);
   assert(analysis.entry_point==0xf000);
-  assert(analysis.instruction_count>=6);
-  assert(analysis.basic_block_count>=3);
+  // LDA #$42 proves Z=0, STA preserves it, and BNE skips the fallthrough LDA.
+  // Only five instructions across two basic blocks are reachable.
+  assert(analysis.instruction_count==5);
+  assert(analysis.basic_block_count==2);
   assert(analysis.unsupported_opcode_count==0);
-  assert(analysis.mnemonic_counts.at("LDA")==2);
+  assert(analysis.mnemonic_counts.at("LDA")==1);
   assert(analysis.mnemonic_counts.at("STA")==1);
   assert(analysis.mnemonic_counts.at("BNE")==1);
   assert(analysis.mnemonic_counts.at("JMP")==1);
