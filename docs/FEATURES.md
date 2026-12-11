@@ -1,6 +1,6 @@
 # Product features and roadmap
 
-Atari 2600 Recomp is a recompilation and game-development workbench with a GUI, a headless CLI, a shared C++ core, generated native game projects, and automated tests. The reference interpreter is a development aid; exported games use generated native code.
+Atari 2600 Recomp is a recompilation and game-development workbench with a GUI, a headless CLI, a shared C++ core, generated native game projects, and automated tests. Exported games use generated native blocks as their fast path and the reference CPU for unresolved dynamic execution paths.
 
 ## Product principles
 
@@ -54,7 +54,7 @@ Every newly exported game includes the standalone launcher features below:
 
 All of these are launcher/runtime capabilities shared by newly exported projects. Save states restore the machine snapshot (CPU, RIOT/TIA state, RAM, timing, controller/switch state, and framebuffer); they do not depend on replaying a recorded input file.
 
-The exporter currently produces a folder, not a ZIP or a prebuilt executable. The native runtime stops on an unknown program counter; on-demand native compilation is not yet implemented.
+The exporter currently produces a folder, not a ZIP or a prebuilt executable. Dynamic program counters without generated blocks use the bundled reference CPU one instruction at a time; on-demand native compilation is not implemented.
 
 ## Validation and testing
 
