@@ -65,13 +65,19 @@ int main() {
 
   // A dynamic destination can execute through the reference CPU, then
   // hand control back to the generated native dispatcher at a known block.
-  auto hybrid_cartridge=cartridge.cartridge;
-  hybrid_cartridge.rom[0x100]=0x4c; // JMP $F004 at the unanalysed $F100 entry.
-  hybrid_cartridge.rom[0x101]=0x04;
-  hybrid_cartridge.rom[0x102]=0xf0;
   atari2600::AtariMachine hybrid;
-  assert(hybrid.load(std::move(hybrid_cartridge)));
-  hybrid.native_cpu_state().pc=0xf100;
+  assert(hybrid.load(cartridge.cartridge));
+  auto& hybrid_bus=hybrid.native_cpu_bus();
+  auto hybrid_cycle=hybrid.cpu_cycles();
+  const std::uint8_t ram_routine[]={0x4c,0x04,0xf0}; // JMP $F004 from RIOT RAM.
+  for(std::size_t i=0;i<std::size(ram_routine);++i) {
+    hybrid_bus.begin_instruction(hybrid_cycle);
+    hybrid_bus.write(static_cast<std::uint16_t>(0x0083U+i),ram_routine[i],0);
+    hybrid_bus.end_instruction(1);
+    ++hybrid_cycle;
+  }
+  hybrid.native_cpu_state().cycles=hybrid_cycle;
+  hybrid.native_cpu_state().pc=0x0083;
   const auto hybrid_result=hybrid.run_native_frame_with_fallback(
       &execute_native_test_fixture);
   assert(hybrid_result.ok&&hybrid_result.frame_advanced);
