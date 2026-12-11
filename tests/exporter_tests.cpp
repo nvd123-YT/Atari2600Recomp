@@ -100,8 +100,10 @@ int main() {
     assert(contents.find("append_session_log")!=std::string::npos);
     assert(contents.find("draw_input_overlay")!=std::string::npos);
     assert(contents.find(
-        "state.options_open=false;\\n  state.paused=false;\\n  state.game_started=true;\\n"
+        "state.options_open=false;\n  state.paused=false;\n  state.game_started=true;\n"
         "  state.last_playtime_tick_ns=SDL_GetTicksNS();")!=std::string::npos);
+    assert(contents.find(
+        "state.options_open=true;\n  state.paused=true;\n  state.game_started=true;")==std::string::npos);
   }
   assert(std::filesystem::is_regular_file(result.project_directory/"tests/native_startup.cpp"));
   assert(std::filesystem::is_regular_file(
