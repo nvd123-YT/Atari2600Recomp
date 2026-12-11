@@ -515,7 +515,7 @@ NativeCompileResult NativeRecompiler::generate_cpp(
              << "    if (input.difficulty_b[1]) switches=static_cast<std::uint8_t>(switches&~0x08U);\n"
              << "    if (input.color_pressed) switches=static_cast<std::uint8_t>(switches&~0x80U);\n"
              << "    machine_.set_console_switches(switches);\n"
-             << "    const auto result=machine_.run_native_frame(&" << name_space << "::execute_native_block);\n"
+             << "    const auto result=machine_.run_native_frame_with_fallback(&" << name_space << "::execute_native_block);\n"
              << "    if (!result.ok) error_=result.error;\n"
              << "  }\n"
              << "  recomp::VideoFrame video_frame() const override {\n"
