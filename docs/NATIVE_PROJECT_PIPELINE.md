@@ -26,9 +26,9 @@ The GUI provides the same export through **Export Native Project**. See [Project
 
 ## Native runtime semantics
 
-Generated blocks execute native-specialized instruction functions from the generated runtime. The game-entry adapter calls the native frame runner, which invokes the compiled dispatcher directly. The reference interpreter's instruction stepper is not used in the generated game loop.
+Generated blocks execute native-specialized instruction functions from the generated runtime. The game-entry adapter calls a hybrid frame runner: it uses the compiled dispatcher whenever the PC matches a generated block, and steps one reference-CPU instruction when control flow reaches an unresolved target. This supports dynamic RTS/indirect returns and code executed from RIOT RAM; once execution returns to a known block, native dispatch resumes.
 
-An unknown program counter causes an explicit error. The current build does not dynamically compile a newly discovered path on demand. Direct branches, known calls, and statically known basic-block boundaries are emitted; a return or indirect target works only when its resulting PC maps to a generated block.
+The runtime does not JIT-compile new native blocks. Instead, it interprets only unresolved instructions and rechecks the native dispatcher after each one. Unsupported opcodes and frame execution limits still produce explicit errors. Direct branches, known calls, and statically discovered basic blocks remain native.
 
 ## Exported project contents
 
@@ -65,7 +65,7 @@ This exercises the actual emitted project rather than a hand-written copy of the
 
 ## Still required before real game certification
 
-- Resolve dynamic, computed, overlapping, or data-dependent control-flow paths that are not covered by static block discovery. Unknown PCs currently fail closed.
+- Improve static discovery and validate dynamic, computed, overlapping, and data-dependent control-flow paths. The reference fallback handles unresolved targets, but those paths are slower and still need real-game testing.
 - Validate CPU flags, bus timing, and TIA/RIOT/audio side effects against trusted reference tests and traces.
 - Add other cartridge mapper families only with verified hotspots, RAM/EEPROM behavior, and native-analysis transitions; file size alone does not identify every Atari cartridge board. Add undocumented instructions as demanded by target ROMs.
 - Validate NTSC/PAL timing, graphics, audio, and exact joystick/paddle behavior for real games.
