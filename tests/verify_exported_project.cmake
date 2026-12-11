@@ -83,7 +83,10 @@ foreach(required_text
     "macos-15"
     "windows-2025"
     "gh release create"
-    "SHA256SUMS.txt")
+    "SHA256SUMS.txt"
+    "cp recomplauncher.json release-assets/recomplauncher.json"
+    "-srcfolder \"$STAGE\""
+    "Copy-Item \"recomplauncher.json\"")
   string(FIND "${game_workflow}" "${required_text}" found)
   if(found EQUAL -1)
     message(FATAL_ERROR "Per-game workflow is missing required content: ${required_text}")
