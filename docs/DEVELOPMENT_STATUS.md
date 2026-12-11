@@ -12,7 +12,7 @@ This file describes the current repository implementation. It separates features
 - Documented 6507/NMOS 6502 instruction metadata and a reference interpreter with instruction-relative bus events and cycle counter.
 - Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, dynamic-exit diagnostics, and JSON reports.
 - Native C++ generator: bank-and-PC-addressed block dispatcher, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the matching user-supplied ROM.
-- Native-only generated frame execution. The generated game dispatches native blocks and fails closed on a missing block; it does not use the reference interpreter as its opcode execution loop.
+- Hybrid generated frame execution. Generated native blocks are the fast path; dynamic returns, indirect targets, and RAM-resident routines use a one-instruction reference-CPU fallback before native dispatch is retried.
 - Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources (no raw ROM bytes), required runtime sources/headers, standalone launcher with a mandatory matching-ROM picker, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
 - Export destination protection: an existing project folder is not overwritten.
 - Exported launcher options for integer scaling, nearest/smooth filtering, brightness/contrast/saturation, palette presets, scanline strength, phosphor persistence, fullscreen, audio mute/volume, keyboard/gamepad remapping, four paddle axes, reset, pause, frame stepping, turbo fire, and per-player difficulty switches.
@@ -32,7 +32,7 @@ The main repository has a separate GUI/CLI release workflow. It calculates seman
 
 - The loader supports raw 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 images. Other mapper families (3F, E0, FA, etc.) are unsupported.
 - The native generator covers statically discovered documented opcodes. Reachable unsupported opcodes or incomplete static analysis cause generation to be rejected.
-- Unknown or dynamically reached program counters without generated blocks cause an explicit runtime error. There is no interpreter fallback or on-demand native compilation.
+- Program counters without generated blocks use the reference-CPU instruction fallback; on-demand native compilation is not implemented. These fallback paths are slower and need per-title validation.
 - Static analysis may miss computed, overlapping, return, or data-dependent control-flow paths.
 - The current machine profile is NTSC-only, with a fixed 262-line frame schedule. PAL auto-detection/timing is not implemented.
 - TIA colors, object copies/priority, HMOVE, blanking, VSYNC edge cases, collision timing, audio control modes, and RIOT timer/port details still need validation against trusted traces and Stella.
