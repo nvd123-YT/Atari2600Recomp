@@ -80,6 +80,30 @@ int main() {
       guarded_cart.cartridge,guarded_analysis);
   assert(guarded_native.success);
 
+  // Two paths reach the same branch with different Z values. The abstract
+  // state must merge to unknown and restore both edges; it may not retain the
+  // first path's proof and incorrectly discard a genuinely reachable opcode.
+  std::vector<std::uint8_t> merged_flags_rom(4096,0xea);
+  merged_flags_rom[0x000]=0x70; merged_flags_rom[0x001]=0x08; // BVS F00A
+  merged_flags_rom[0x002]=0xa9; merged_flags_rom[0x003]=0x00; // LDA #$00
+  merged_flags_rom[0x004]=0x4c; merged_flags_rom[0x005]=0x10;
+  merged_flags_rom[0x006]=0xf0;                              // JMP F010
+  merged_flags_rom[0x00a]=0xa9; merged_flags_rom[0x00b]=0x01; // LDA #$01
+  merged_flags_rom[0x00c]=0x4c; merged_flags_rom[0x00d]=0x10;
+  merged_flags_rom[0x00e]=0xf0;                              // JMP F010
+  merged_flags_rom[0x010]=0xf0; merged_flags_rom[0x011]=0x02; // BEQ F014
+  merged_flags_rom[0x012]=0x0b;                              // reachable on one path
+  merged_flags_rom[0x014]=0x4c; merged_flags_rom[0x015]=0x14;
+  merged_flags_rom[0x016]=0xf0;                              // JMP F014
+  merged_flags_rom[4092]=0x00;
+  merged_flags_rom[4093]=0xf0;
+  const auto merged_flags_cart=atari2600::parse_cartridge(
+      std::move(merged_flags_rom),"merged-branch-flags.a26");
+  assert(merged_flags_cart);
+  const auto merged_flags_analysis=atari2600::RomAnalyzer::analyze(
+      merged_flags_cart.cartridge);
+  assert(merged_flags_analysis.unsupported_opcode_count==1);
+
   // F8 analysis follows the $1FF8 hotspot and discovers native code in bank 0.
   std::vector<std::uint8_t> f8(8192,0xea);
   const std::uint8_t bank_one_program[]={
