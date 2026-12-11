@@ -51,6 +51,7 @@ The exact number of generated native blocks depends on the ROM. A typical export
     atari2600/
       cartridge.hpp
       cpu_state.hpp
+      cpu6507.hpp
       hash.hpp
       machine.hpp
       native6507.hpp
@@ -66,8 +67,10 @@ The exact number of generated native blocks depends on the ROM. A typical export
       game_entry.cpp
     runtime/
       cartridge.cpp
+      cpu6507.cpp
       hash.cpp
       machine.cpp
+      machine_reference.cpp
   tests/
     native_startup.cpp
   reports/
@@ -80,7 +83,7 @@ The exact number of generated native blocks depends on the ROM. A typical export
       build.yml
 ~~~
 
-The project includes generated native blocks and ROM identity metadata (not ROM bytes), the required runtime source/header files, an SDL3 launcher with a ROM picker and SHA-256 validation, a game adapter, build definition, startup test, Atari recomp manifest, **RecompLauncher profile**, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a per-game GitHub Actions build/release workflow.
+The project includes generated native blocks and ROM identity metadata (not ROM bytes), the required runtime source/header files (including the reference CPU used for dynamic fallback), an SDL3 launcher with a ROM picker and SHA-256 validation, a game adapter, build definition, startup test, Atari recomp manifest, **RecompLauncher profile**, analysis and compatibility reports, source map, symbols CSV, third-party notices, and a per-game GitHub Actions build/release workflow.
 
 ## Build the exported game into a native executable
 
@@ -128,9 +131,9 @@ The performance overlay reports measured game FPS, total frames, speed, SWCHA/SW
 
 ## Native-code and compatibility limits
 
-The generator emits a PC-addressed dispatcher for statically recovered basic blocks, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the user's matching ROM file. The exported native game does not use the workbench's interpreter as its opcode execution loop.
+The generator emits a PC-addressed dispatcher for statically recovered basic blocks, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the user's matching ROM file. The exported game uses generated native blocks as its fast path; a bundled reference-CPU stepper handles unresolved dynamic addresses one instruction at a time.
 
-The current generator does not dynamically compile unknown blocks on demand. If runtime execution reaches a program counter with no generated native block, it reports an error and stops rather than falling back to an interpreter. Dynamic or overlapping control flow, undocumented instructions, mapper support, timing fidelity, and per-game hardware behavior remain compatibility limits.
+The generator does not JIT-compile unknown blocks on demand. If runtime execution reaches a program counter without a generated native block, the reference CPU executes one instruction and native dispatch is retried. This supports dynamic returns and code executed from RIOT RAM, though fallback paths are slower and still require real-game validation. Dynamic or overlapping control flow, undocumented instructions, mapper support, timing fidelity, and per-game hardware behavior remain compatibility limits.
 
 Automated synthetic project tests verify that generated files compile, the adapter can be instantiated, frames can execute, video is returned, and supported input APIs can be called. Those tests prove the build/adapter path, not that every commercial title is playable. Real-game validation must cover boot, sustained gameplay, controller behavior, video, audio, and resets.
 
