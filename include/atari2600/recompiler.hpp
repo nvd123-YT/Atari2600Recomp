@@ -56,8 +56,10 @@ struct NativeCompileResult {
 };
 
 // Emits host C++ functions for every reachable, statically decoded block.
-// Dynamic exits are retained as dispatch points; the generated dispatcher
-// reports an unknown PC to the native runtime rather than interpreting bytes.
+// Runtime PCs without a generated block return to the shared native-frame
+// runner, which executes one instruction with the bundled reference CPU before
+// retrying native dispatch. The interpreter still reports truly unsupported
+// CPU opcodes; the analyzer therefore prunes only branches proven impossible.
 class NativeRecompiler {
 public:
   [[nodiscard]] static NativeCompileResult generate_cpp(
@@ -84,8 +86,9 @@ struct RomAnalysis {
 
 // Static ROM analysis is the front end of native recompilation. It discovers
 // reachable 6507 instructions and basic blocks without executing the game.
-// Indirect jumps, returns and dynamically computed exits are reported for
-// later native dispatch/fallback handling.
+// It carries conservative N/Z flag facts through the control-flow graph and
+// follows a conditional edge alone only when every incoming path proves it.
+// Indirect jumps, returns and dynamic exits are reported for runtime fallback.
 class RomAnalyzer {
 public:
   [[nodiscard]] static RomAnalysis analyze(
