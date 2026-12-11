@@ -2,7 +2,7 @@
 
 A cross-platform Atari 2600 recompilation and development suite with separate GUI and headless CLI frontends sharing one C++ core. It analyzes user-supplied 6507 cartridge code, generates native C++ for statically discovered blocks, and exports a standalone game source project with its own lightweight launcher.
 
-> **Current status:** the project has a working GUI/CLI workflow, a reference interpreter for bring-up, a first static native-code generator, and a folder exporter that assembles the generated game, runtime, feature-rich launcher, RecompLauncher profile, build/release workflow, tests, and reports. The exported project can be built into a host-native executable with CMake. This is still experimental: native execution fails closed on an uncompiled program counter, and a successful build or synthetic CI test does not certify a commercial game as playable. TIA, RIOT, audio, input timing, mapper support, and title-specific compatibility continue to need validation.
+> **Current status:** the project has a working GUI/CLI workflow, a reference interpreter for bring-up, a first static native-code generator, and a folder exporter that assembles the generated game, runtime, feature-rich launcher, RecompLauncher profile, build/release workflow, tests, and reports. The exported project can be built into a host-native executable with CMake. This is still experimental: generated native blocks are the fast path, while unresolved dynamic targets (including routines executed from RIOT RAM) use a reference-CPU instruction fallback. A successful build or synthetic CI test does not certify a commercial game as playable. TIA, RIOT, audio, input timing, mapper support, and title-specific compatibility continue to need validation.
 
 ## What the tool does
 
@@ -12,7 +12,7 @@ A cross-platform Atari 2600 recompilation and development suite with separate GU
 - Export a complete standalone game source folder from either the GUI or CLI.
 - Build the exported project into a native executable for the operating system on which it is compiled.
 
-The cartridge loader and machine support the common F8 and F6 bank-switching formats. Other mapper families (including 3F, E0, and FA) are not inferred from file size and remain unsupported. The native generator rejects statically reachable unsupported opcodes or incomplete analysis rather than silently falling back to interpreter execution.
+The cartridge loader and machine support the common F8 and F6 bank-switching formats. Other mapper families (including 3F, E0, and FA) are not inferred from file size and remain unsupported. The native generator rejects statically reachable unsupported opcodes or incomplete analysis. At runtime, dynamically reached addresses without generated blocks are handled by the reference CPU one instruction at a time until native dispatch can resume.
 
 ## Try the CLI
 
@@ -54,7 +54,7 @@ The exported CMake project uses C++20 and fetches pinned SDL3 and Dear ImGui dep
 
 Every exported game also gets a feature-rich launcher: remappable keyboard/gamepad/raw-joystick controls, a live controller tester and in-game joystick/paddle monitor, adjustable analog deadzone and paddle inversion, per-game settings and playtime, slow motion/fast-forward, an FPS/input diagnostics overlay, BMP screenshots, input recording/replay, brightness/contrast/saturation, palette presets, scanline and phosphor effects, turbo fire, always-visible P1/P2 difficulty switches, COLOR/B&W switch, ten manual save slots, periodic automatic resume saves, session logs, and frame rewind, ten manual save slots with BMP previews, and periodic auto-resume. The video tab provides 320 x 240 through 4K/8K windowed resolution presets and nearest-neighbour integer upscaling from 1x through 20x or automatic maximum-fit; a widescreen 16:9 dashboard preserves the game's 4:3 picture. Each export also includes a RecompLauncher profile that requests the matching user-owned ROM and exposes per-game configuration, plus a GitHub Actions workflow that builds/tests all platforms and automatically publishes versioned Linux, macOS, and Windows downloads. See [Building exported games](docs/BUILDING_EXPORTED_GAMES.md) for the controls and storage details.
 
-A successful compile proves that the generated source and launcher build; it does not by itself prove that the selected ROM completes real gameplay. Test the generated game with its intended controller, graphics, sound, reset behavior, and sustained play. Unknown native program counters stop with an error instead of switching to an interpreter.
+A successful compile proves that the generated source and launcher build; it does not by itself prove that the selected ROM completes real gameplay. Test the generated game with its intended controller, graphics, sound, reset behavior, and sustained play. Dynamic returns and RAM-resident routines can use the reference CPU fallback; execution returns to compiled native blocks when it reaches a known block. The fallback is slower than generated code, so real-game performance and correctness still require validation.
 
 ## Main GUI and CLI build
 
