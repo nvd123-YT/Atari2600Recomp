@@ -68,6 +68,12 @@ int main() {
     assert(contents.find("windows-2025")!=std::string::npos);
     assert(contents.find("SHA256SUMS.txt")!=std::string::npos);
     assert(contents.find("gh release create")!=std::string::npos);
+    assert(contents.find("cp recomplauncher.json \"$STAGE/recomplauncher.json\"")!=std::string::npos);
+    assert(contents.find("cp recomplauncher.json \"$APPDIR/recomplauncher.json\"")!=std::string::npos);
+    assert(contents.find("-srcfolder \"$STAGE\"")!=std::string::npos);
+    assert(contents.find("Copy-Item \"recomplauncher.json\" (Join-Path $stage \"recomplauncher.json\")")!=std::string::npos);
+    assert(contents.find("cp recomplauncher.json release-assets/recomplauncher.json")!=std::string::npos);
+    assert(contents.find("jq empty recomplauncher.json")!=std::string::npos);
     assert(contents.find("${{ github.ref }}")!=std::string::npos);
     assert(contents.find("${{ steps.version.outputs.version }}")!=std::string::npos);
     assert(contents.find("${{ github.token }}")!=std::string::npos);
