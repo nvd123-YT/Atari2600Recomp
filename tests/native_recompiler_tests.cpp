@@ -69,7 +69,11 @@ int main() {
   assert(hybrid.load(cartridge.cartridge));
   auto& hybrid_bus=hybrid.native_cpu_bus();
   auto hybrid_cycle=hybrid.cpu_cycles();
-  const std::uint8_t ram_routine[]={0x4c,0x04,0xf0}; // JMP $F004 from RIOT RAM.
+  const std::uint8_t ram_routine[]={
+      0xa9,0x00,0x85,0x02, // LDA #$00; STA WSYNC
+      0xa9,0x0e,0x85,0x09, // LDA #$0E; STA COLUBK
+      0x4c,0x04,0xf0        // JMP $F004 into a generated native block.
+  };
   for(std::size_t i=0;i<std::size(ram_routine);++i) {
     hybrid_bus.begin_instruction(hybrid_cycle);
     hybrid_bus.write(static_cast<std::uint16_t>(0x0083U+i),ram_routine[i],0);
@@ -83,6 +87,11 @@ int main() {
   assert(hybrid_result.ok&&hybrid_result.frame_advanced);
   assert(hybrid_result.instructions>=3);
   assert(hybrid.frame_count()==1);
+  // Interpreter-fallback instructions must apply the same WSYNC stall as
+  // native instructions so the generated frame retains scanline alignment.
+  const auto hybrid_pixels=hybrid.framebuffer();
+  assert(hybrid_pixels[20U]==0xff000000U);
+  assert(hybrid_pixels[160U]==0xffecececU);
 
   // Native dispatch must fail closed if an indirect/dynamic destination has
   // not yet been compiled into a native block.
