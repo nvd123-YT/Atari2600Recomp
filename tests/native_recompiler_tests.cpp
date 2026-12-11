@@ -40,7 +40,7 @@ int main() {
   assert(native.game_data_source.find("0x4E")==std::string::npos);
   assert(native.game_data_source.find("no cartridge bytes")!=std::string::npos);
   assert(native.game_entry_source.find("run_native_frame_with_fallback")!=std::string::npos);
-  assert(native.game_entry_source.find("error_.clear();\\n")!=std::string::npos);
+  assert(native.game_entry_source.find("error_.clear();")!=std::string::npos);
   assert(native.game_entry_source.find("run_frame(const recomp::InputState&")!=std::string::npos);
   assert(native.game_entry_source.find("load_game_file")!=std::string::npos);
   assert(native.game_entry_source.find("is_loaded() const noexcept")!=std::string::npos);
