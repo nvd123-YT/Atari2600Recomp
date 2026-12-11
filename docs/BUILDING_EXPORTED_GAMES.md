@@ -83,7 +83,7 @@ Open the macOS app bundle with the open command; run the Linux or Windows execut
 
 ## 6. What is being compiled?
 
-The exported source project includes a PC-addressed native block dispatcher, generated native instruction calls, ROM identity metadata (size, reset vector, and SHA-256), a generated game-entry adapter, the standalone runtime, and a launcher that loads the user's matching ROM file at runtime. Its game loop calls the generated native dispatcher; it does not use the workbench's reference interpreter to execute the cartridge opcodes.
+The exported source project includes a PC-addressed native block dispatcher, generated native instruction calls, ROM identity metadata (size, reset vector, and SHA-256), a generated game-entry adapter, the standalone runtime, and a launcher that loads the user's matching ROM file at runtime. It uses generated blocks as the fast path; unresolved dynamic targets and routines executed from RIOT RAM use the bundled reference CPU one instruction at a time, then return to native dispatch when possible.
 
 The launcher provides a native window, game presentation, reset and fullscreen controls, keyboard and SDL gamepad input, four paddle input channels, and audio output where supported by the generated runtime. Use Escape to open Options. The default keyboard controls are arrow keys plus Space for joystick 1 and WASD plus F for joystick 2; paddle keyboard controls are J/L, I/K, and the numeric keypad. The Options screen allows remapping.
 
@@ -114,8 +114,8 @@ The performance overlay shows measured game FPS, speed multiplier, total frames,
 ## 8. Compatibility limits and troubleshooting
 
 - A successful export means the static native generator accepted the currently analyzed code and created the source project. It does not certify the title.
-- The native runtime fails closed if execution reaches a program counter that has no generated block. It does not silently fall back to interpreting the ROM.
-- Dynamic or overlapping control flow, undocumented opcodes, bank-switch mapper families other than F8/F6 (including 3F, E0, and FA), and hardware timing still limit compatibility.
+- Program counters without generated blocks use the bundled reference-CPU instruction fallback. This handles dynamic returns and RIOT-RAM routines, but those paths are slower than native blocks; the runtime does not JIT-compile new blocks.
+- Dynamic or overlapping control flow can still expose bugs in the reference stepper or hardware model. Undocumented opcodes and bank-switch mapper families other than F8/F6 (including 3F, E0, and FA) remain unsupported; hardware timing still limits compatibility.
 - The raw loader accepts 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 images. F8 switches banks at $1FF8/$1FF9; F6 switches at $1FF6-$1FF9. Other mapper types are not inferred from ROM size.
 - If CMake cannot fetch dependencies, check Git and internet access or install a compatible SDL3 package and configure again.
 - If the compiler or CMake is not found, install the platform's C++ build tools and CMake, then reopen the terminal so PATH changes take effect.
