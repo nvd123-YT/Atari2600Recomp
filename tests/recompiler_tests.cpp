@@ -55,6 +55,31 @@ int main() {
   const auto illegal_analysis=atari2600::RomAnalyzer::analyze(illegal_cart.cartridge);
   assert(illegal_analysis.unsupported_opcode_count==1);
 
+  // Centipede has inline table bytes on a statically impossible branch edge.
+  // LDA #$00 sets Z, STA preserves it, and BEQ must skip the $0B byte at F006.
+  // The analyzer must not report that table byte as a reachable illegal opcode.
+  std::vector<std::uint8_t> guarded_rom(4096,0xea);
+  const std::uint8_t guarded_program[]={
+      0xa9,0x00,       // F000: LDA #$00
+      0x85,0xf9,       // F002: STA $F9 (preserves Z)
+      0xf0,0x04,       // F004: BEQ $F00A (guaranteed taken)
+      0x0b,0x8c,0x0d,0x8e, // F006: inline data; begins with an undocumented opcode
+      0x4c,0x0a,0xf0   // F00A: JMP $F00A
+  };
+  std::copy(std::begin(guarded_program),std::end(guarded_program),guarded_rom.begin());
+  guarded_rom[4092]=0x00;
+  guarded_rom[4093]=0xf0;
+  const auto guarded_cart=atari2600::parse_cartridge(
+      std::move(guarded_rom),"known-branch-data.a26");
+  assert(guarded_cart);
+  const auto guarded_analysis=atari2600::RomAnalyzer::analyze(guarded_cart.cartridge);
+  assert(guarded_analysis.unsupported_opcode_count==0);
+  assert(std::none_of(guarded_analysis.instructions.begin(),guarded_analysis.instructions.end(),
+      [](const auto& instruction) { return instruction.address==0xf006; }));
+  const auto guarded_native=atari2600::NativeRecompiler::generate_cpp(
+      guarded_cart.cartridge,guarded_analysis);
+  assert(guarded_native.success);
+
   // F8 analysis follows the $1FF8 hotspot and discovers native code in bank 0.
   std::vector<std::uint8_t> f8(8192,0xea);
   const std::uint8_t bank_one_program[]={
