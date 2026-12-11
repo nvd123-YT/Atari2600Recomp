@@ -92,57 +92,97 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
   }
 
   using Location=std::pair<std::uint8_t,std::uint16_t>;
+  struct FlagKnowledge {
+    std::optional<bool> zero;
+    std::optional<bool> negative;
+  };
+  const auto same_flags=[](const FlagKnowledge& left,const FlagKnowledge& right) {
+    return left.zero==right.zero&&left.negative==right.negative;
+  };
+  const auto merge_flag=[](std::optional<bool>& current,
+                           const std::optional<bool>& incoming) {
+    if(!current.has_value()) return false;
+    if(!incoming.has_value()||*current!=*incoming) {
+      current.reset();
+      return true;
+    }
+    return false;
+  };
+
   std::map<Location,DecodedInstruction> decoded;
   std::map<Location,std::uint16_t> occupied_bytes;
+  std::map<Location,FlagKnowledge> incoming_flags;
+  std::map<Location,FlagKnowledge> processed_flags;
   std::set<Location> queued;
+  std::set<Location> unsupported_locations;
+  std::set<Location> stopped_locations;
+  std::set<Location> dynamic_exit_locations;
   std::set<std::uint8_t> distinct_opcodes;
   std::vector<Location> worklist;
-  const auto enqueue=[&](std::uint8_t bank,std::uint16_t address) {
+  const auto enqueue=[&](std::uint8_t bank,std::uint16_t address,
+                         const FlagKnowledge& flags) {
     if(!is_cartridge_address(address)) return;
     if(const int hotspot_bank=cartridge.bank_for_hotspot(address);hotspot_bank>=0)
       bank=static_cast<std::uint8_t>(hotspot_bank);
     if(bank>=cartridge.bank_count()) return;
     const Location location{bank,address};
-    if(!queued.contains(location)&&!decoded.contains(location)) {
+    auto [state,inserted]=incoming_flags.emplace(location,flags);
+    bool changed=inserted;
+    if(!inserted) {
+      changed=merge_flag(state->second.zero,flags.zero)||changed;
+      changed=merge_flag(state->second.negative,flags.negative)||changed;
+    }
+    if(changed&&!queued.contains(location)) {
       queued.insert(location);
       worklist.push_back(location);
     }
   };
-  enqueue(analysis.entry_bank,analysis.entry_point);
+  enqueue(analysis.entry_bank,analysis.entry_point,{});
+
+  const auto preserves_nz=[](std::uint8_t opcode) {
+    return opcode==0x81U||opcode==0x85U||opcode==0x8dU||
+        opcode==0x91U||opcode==0x95U||opcode==0x99U||opcode==0x9dU||
+        opcode==0x84U||opcode==0x8cU||opcode==0x94U||
+        opcode==0x86U||opcode==0x8eU||opcode==0x96U||
+        opcode==0x08U||opcode==0x48U||opcode==0x18U||opcode==0x38U||
+        opcode==0x58U||opcode==0x78U||opcode==0xb8U||opcode==0xd8U||
+        opcode==0xf8U||opcode==0x9aU||opcode==0xeaU;
+  };
 
   const auto banked=cartridge.mapper==CartridgeMapper::F8||
                     cartridge.mapper==CartridgeMapper::F6;
   while(!worklist.empty()&&decoded.size()<instruction_limit) {
-    const auto [bank,start_pc]=worklist.back();
+    const auto location=worklist.back();
     worklist.pop_back();
-    auto pc=start_pc;
-    // Track the two status flags that can be proven from immediate loads.
-    // This is intentionally conservative: any instruction whose N/Z result
-    // is not statically known invalidates the facts. Stores and flag-only
-    // operations preserve N/Z. It is enough to avoid decoding inline lookup
-    // tables that sit on a branch edge which is provably never taken.
-    std::optional<bool> known_zero;
-    std::optional<bool> known_negative;
+    queued.erase(location);
+    const auto [bank,pc]=location;
+    const auto flags=incoming_flags.at(location);
+    if(const auto processed=processed_flags.find(location);
+       processed!=processed_flags.end()&&same_flags(processed->second,flags))
+      continue;
+    processed_flags[location]=flags;
+    if(unsupported_locations.contains(location)||stopped_locations.contains(location))
+      continue;
 
-    while(is_cartridge_address(pc)&&decoded.size()<instruction_limit) {
-      const Location location{bank,pc};
-      if(decoded.contains(location)) break;
+    if(const auto existing=decoded.find(location);existing==decoded.end()) {
       if(const auto occupied=occupied_bytes.find(location);
          occupied!=occupied_bytes.end()&&occupied->second!=pc) {
+        stopped_locations.insert(location);
         analysis.diagnostics.push_back({pc,false,
             "Control flow enters operand bytes of an instruction at $"+
             hex4(occupied->second)+" in bank "+std::to_string(bank)+"."});
-        break;
+        continue;
       }
 
       const auto opcode=read_byte(cartridge,bank,pc);
       const auto info=Cpu6507::describe_opcode(opcode);
       if(!info.supported) {
+        unsupported_locations.insert(location);
         ++analysis.unsupported_opcode_count;
         analysis.diagnostics.push_back({pc,true,
             "Unsupported/undocumented opcode $"+hex2(opcode)+
             " reached from static control flow in bank "+std::to_string(bank)+"."});
-        break;
+        continue;
       }
 
       DecodedInstruction instruction;
@@ -177,9 +217,6 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
           const auto base=static_cast<std::uint16_t>(
               instruction.operand_low|
               (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
-          // X/Y are dynamic at static-analysis time. If the effective address
-          // can fall on an F8/F6 hotspot, compile the continuation for all
-          // banks and let the runtime select the actual one.
           if(base>=0x1f00U&&base<=0x1fffU) {
             instruction.has_bank_switch=true;
             instruction.dynamic_bank_switch=true;
@@ -201,85 +238,79 @@ RomAnalysis RomAnalyzer::analyze(const Cartridge& cartridge,
       decoded.emplace(location,instruction);
       distinct_opcodes.insert(opcode);
       analysis.mnemonic_counts[std::string(info.mnemonic)]++;
+    }
 
-      if(info.conditional_branch) {
-        std::optional<bool> branch_taken;
-        if(info.mnemonic=="BEQ"&&known_zero.has_value())
-          branch_taken=*known_zero;
-        else if(info.mnemonic=="BNE"&&known_zero.has_value())
-          branch_taken=!*known_zero;
-        else if(info.mnemonic=="BMI"&&known_negative.has_value())
-          branch_taken=*known_negative;
-        else if(info.mnemonic=="BPL"&&known_negative.has_value())
-          branch_taken=!*known_negative;
+    const auto& instruction=decoded.at(location);
+    const auto& info=instruction.info;
+    FlagKnowledge next_flags=flags;
 
-        if(branch_taken.has_value()) {
-          // Follow only the edge compatible with the proven flag value.
-          // The emitted native branch still evaluates flags at runtime; this
-          // only prevents treating its impossible edge as reachable ROM code.
-          pc=*branch_taken?instruction.branch_target:instruction.next_address;
-          continue;
-        }
-        enqueue(bank,instruction.branch_target);
-        enqueue(bank,instruction.next_address);
-        break;
+    // Loads of immediate constants prove N/Z. Stores, pushes, TXS, NOP and
+    // instructions that only modify C/V/I/D preserve those two flags.
+    // All other instructions are conservatively considered to obscure them.
+    if((instruction.opcode==0xa9U||instruction.opcode==0xa2U||
+        instruction.opcode==0xa0U)&&info.addressing_mode=="immediate") {
+      next_flags.zero=instruction.operand_low==0;
+      next_flags.negative=(instruction.operand_low&0x80U)!=0;
+    } else if(!preserves_nz(instruction.opcode)) {
+      next_flags.zero.reset();
+      next_flags.negative.reset();
+    }
+
+    if(info.conditional_branch) {
+      std::optional<bool> branch_taken;
+      if(info.mnemonic=="BEQ"&&flags.zero.has_value())
+        branch_taken=*flags.zero;
+      else if(info.mnemonic=="BNE"&&flags.zero.has_value())
+        branch_taken=!*flags.zero;
+      else if(info.mnemonic=="BMI"&&flags.negative.has_value())
+        branch_taken=*flags.negative;
+      else if(info.mnemonic=="BPL"&&flags.negative.has_value())
+        branch_taken=!*flags.negative;
+
+      if(branch_taken.has_value()) {
+        enqueue(bank,*branch_taken?instruction.branch_target:
+                                      instruction.next_address,next_flags);
+      } else {
+        enqueue(bank,instruction.branch_target,next_flags);
+        enqueue(bank,instruction.next_address,next_flags);
       }
-      if(info.direct_jump) {
-        const auto target=static_cast<std::uint16_t>(
-            instruction.operand_low|
-            (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
-        enqueue(bank,target);
-        break;
-      }
-      if(info.subroutine_call) {
-        const auto target=static_cast<std::uint16_t>(
-            instruction.operand_low|
-            (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
-        enqueue(bank,target);
-        enqueue(bank,instruction.next_address);
-        break;
-      }
-      if(info.indirect_exit) {
+      continue;
+    }
+    if(info.direct_jump) {
+      const auto target=static_cast<std::uint16_t>(
+          instruction.operand_low|
+          (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+      enqueue(bank,target,next_flags);
+      continue;
+    }
+    if(info.subroutine_call) {
+      const auto target=static_cast<std::uint16_t>(
+          instruction.operand_low|
+          (static_cast<std::uint16_t>(instruction.operand_high)<<8U));
+      enqueue(bank,target,next_flags);
+      // The callee may change N/Z before returning to the call continuation.
+      enqueue(bank,instruction.next_address,{});
+      continue;
+    }
+    if(info.indirect_exit) {
+      if(dynamic_exit_locations.insert(location).second) {
         ++analysis.dynamic_exit_count;
         analysis.diagnostics.push_back({pc,false,
             "Dynamic control-flow exit ("+std::string(info.mnemonic)+
             "); the native dispatcher must resolve or fall back at runtime."});
-        break;
       }
-      if(instruction.has_bank_switch) {
-        if(instruction.dynamic_bank_switch) {
-          for(std::uint8_t target_bank=0;target_bank<cartridge.bank_count();++target_bank)
-            enqueue(target_bank,instruction.next_address);
-        } else {
-          enqueue(instruction.bank_switch_to,instruction.next_address);
-        }
-        break;
-      }
-
-      // Transfer only facts that are guaranteed without reading mutable RAM.
-      // LDA/LDX/LDY immediate set N and Z exactly. Stores, stack pushes,
-      // NOP, TXS, and flag instructions leave N/Z unchanged. Everything else
-      // is conservatively treated as changing or obscuring these flags.
-      if((opcode==0xa9U||opcode==0xa2U||opcode==0xa0U)&&
-         info.addressing_mode=="immediate") {
-        known_zero=instruction.operand_low==0;
-        known_negative=(instruction.operand_low&0x80U)!=0;
-      } else {
-        const bool preserves_nz=
-            opcode==0x81U||opcode==0x85U||opcode==0x8dU||
-            opcode==0x91U||opcode==0x95U||opcode==0x99U||opcode==0x9dU||
-            opcode==0x84U||opcode==0x8cU||opcode==0x94U||
-            opcode==0x86U||opcode==0x8eU||opcode==0x96U||
-            opcode==0x08U||opcode==0x48U||opcode==0x18U||opcode==0x38U||
-            opcode==0x58U||opcode==0x78U||opcode==0xb8U||opcode==0xd8U||
-            opcode==0xf8U||opcode==0x9aU||opcode==0xeaU;
-        if(!preserves_nz) {
-          known_zero.reset();
-          known_negative.reset();
-        }
-      }
-      pc=instruction.next_address;
+      continue;
     }
+    if(instruction.has_bank_switch) {
+      if(instruction.dynamic_bank_switch) {
+        for(std::uint8_t target_bank=0;target_bank<cartridge.bank_count();++target_bank)
+          enqueue(target_bank,instruction.next_address,next_flags);
+      } else {
+        enqueue(instruction.bank_switch_to,instruction.next_address,next_flags);
+      }
+      continue;
+    }
+    enqueue(bank,instruction.next_address,next_flags);
   }
 
   if(decoded.size()>=instruction_limit&&!worklist.empty()) {
