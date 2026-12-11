@@ -384,6 +384,37 @@ void SDLCALL on_export_folder_selected(void* userdata,const char* const* folders
   state.export_folder_ready=true;
 }
 
+void show_export_destination_dialog(AppState& state,SDL_Window* window) {
+  const SDL_PropertiesID properties=SDL_CreateProperties();
+  if (properties==0) {
+    std::lock_guard lock(state.export_mutex);
+    state.export_status=std::string("Could not create the export save dialog: ")+SDL_GetError();
+    return;
+  }
+
+  const std::string default_location=state.machine.cartridge().source.parent_path().string();
+  const bool configured=
+      SDL_SetPointerProperty(properties,SDL_PROP_FILE_DIALOG_WINDOW_POINTER,window) &&
+      SDL_SetStringProperty(properties,SDL_PROP_FILE_DIALOG_TITLE_STRING,
+                            "Save Native Game Project") &&
+      SDL_SetStringProperty(properties,SDL_PROP_FILE_DIALOG_ACCEPT_STRING,"Save") &&
+      (default_location.empty() ||
+       SDL_SetStringProperty(properties,SDL_PROP_FILE_DIALOG_LOCATION_STRING,
+                             default_location.c_str()));
+
+  if (configured) {
+    // Export writes a game-named project folder inside the selected parent.
+    // Use SDL's custom dialog properties so native platforms show a Save
+    // prompt/title instead of the generic Open Folder wording.
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER,
+        on_export_folder_selected,&state,properties);
+  } else {
+    std::lock_guard lock(state.export_mutex);
+    state.export_status=std::string("Could not configure the export save dialog: ")+SDL_GetError();
+  }
+  SDL_DestroyProperties(properties);
+}
+
 void draw_controls(AppState& state) {
   if (!ImGui::CollapsingHeader("Controls & remapping")) return;
   ImGui::TextWrapped("Configure joystick buttons and four independent paddle channels. Changes are saved automatically.");
@@ -693,7 +724,10 @@ int main() {
     }
     ImGui::SameLine();
     if (ImGui::Button("Export Native Project",ImVec2(210,36))) {
-      SDL_ShowOpenFolderDialog(on_export_folder_selected,&state,window,nullptr,false);
+      show_export_destination_dialog(state,window);
+    }
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("Save the project to a parent folder. A game-named folder will be created inside it.");
     }
     ImGui::EndDisabled();
 
