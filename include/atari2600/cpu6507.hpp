@@ -6,8 +6,9 @@
 
 namespace atari2600 {
 
-// Development-only 6507 interpreter. It is used by the workbench for
-// bring-up/differential testing and is deliberately not linked into exports.
+// Reference 6507 interpreter. The workbench uses it for bring-up and
+// differential testing; exported games also use it as a one-instruction
+// fallback when runtime control flow reaches an address without a native block.
 class Cpu6507 {
 public:
   static constexpr std::uint8_t Carry = CpuFlags::Carry;
