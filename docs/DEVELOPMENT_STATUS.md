@@ -10,7 +10,7 @@ This file describes the current repository implementation. It separates features
 - GUI cartridge picker, reference preview, Play/Pause, Reset, Step Frame, CPU state, remappable keyboard/gamepad controls, paddle mapping, and locally saved control preferences.
 - Joystick and paddle input paths in the reference machine, including RIOT SWCHA, TIA INPT0-INPT5, and synthetic tests for joystick and paddle reads.
 - Documented 6507/NMOS 6502 instruction metadata and a reference interpreter with instruction-relative bus events and cycle counter.
-- Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, dynamic-exit diagnostics, and JSON reports.
+- Static reachable-code analysis, disassembly, basic-block grouping, mnemonic/opcode coverage, dynamic-exit diagnostics, and JSON reports. The analyzer tracks conservative N/Z flag facts across control-flow joins so provably impossible branch edges containing inline data are not misreported as reachable code.
 - Native C++ generator: bank-and-PC-addressed block dispatcher, generated native instruction calls, cartridge identity metadata, and a game-entry adapter that loads the matching user-supplied ROM.
 - Hybrid generated frame execution. Generated native blocks are the fast path; dynamic returns, indirect targets, and RAM-resident routines use a one-instruction reference-CPU fallback before native dispatch is retried.
 - Shared GUI/CLI project exporter. It creates a complete game source folder with generated sources (no raw ROM bytes), required runtime sources/headers, standalone launcher with a mandatory matching-ROM picker, CMake build definition, startup test, manifest, notices, analysis/compatibility reports, source map, symbols CSV, and GitHub Actions build workflow.
@@ -31,7 +31,7 @@ The main repository has a separate GUI/CLI release workflow. It calculates seman
 ## Known limitations
 
 - The loader supports raw 2 KiB/4 KiB linear, 8 KiB F8, and 16 KiB F6 images. Other mapper families (3F, E0, FA, etc.) are unsupported.
-- The native generator covers statically discovered documented opcodes. Reachable unsupported opcodes or incomplete static analysis cause generation to be rejected.
+- The native generator covers statically discovered documented opcodes. Reachable undocumented opcodes or incomplete static analysis still cause generation to be rejected; the bundled interpreter fallback does not currently implement undocumented NMOS opcodes.
 - Program counters without generated blocks use the reference-CPU instruction fallback; on-demand native compilation is not implemented. These fallback paths are slower and need per-title validation.
 - Static analysis may miss computed, overlapping, return, or data-dependent control-flow paths.
 - The current machine profile is NTSC-only, with a fixed 262-line frame schedule. PAL auto-detection/timing is not implemented.
