@@ -114,6 +114,12 @@ if(ATARI2600_BUILD_GUI)
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/src/machine.cpp"
         "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src/machine.cpp"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/cpu6507.cpp"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src/cpu6507.cpp"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/machine_reference.cpp"
+        "$<TARGET_BUNDLE_DIR:atari2600-gui>/Contents/Resources/atari2600recomp/src/machine_reference.cpp"
       VERBATIM
     )
   endif()
@@ -128,12 +134,13 @@ install(DIRECTORY templates/launcher
 )
 install(DIRECTORY include/atari2600
   DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/include
-  PATTERN "cpu6507.hpp" EXCLUDE
 )
 install(FILES
   src/cartridge.cpp
   src/hash.cpp
+  src/cpu6507.cpp
   src/machine.cpp
+  src/machine_reference.cpp
   DESTINATION ${CMAKE_INSTALL_DATADIR}/atari2600recomp/src
 )
 
